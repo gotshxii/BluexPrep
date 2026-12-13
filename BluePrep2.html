@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BluePrep — Digital SAT Practice Test</title>
+    <script defer src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #f4f6f8; -webkit-tap-highlight-color: transparent; }
+        .app-shadow { box-shadow: 0 1px 2px rgba(15,23,42,0.04), 0 8px 24px rgba(15,23,42,0.06); }
+        .question-nav-active { background: #1d4ed8; color: white; border-color: #1d4ed8; }
+        .question-nav-answered { background: #dbeafe; color: #1e3a8a; border-color: #93c5fd; }
+        .question-nav-marked { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+        .option-letter { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 600; font-size: 14px; pointer-events: none; }
+        .option-selected { border-color: #1d4ed8; background: #eff6ff; }
+        .option-selected .option-letter { background: #1d4ed8; color: white; border-color: #1d4ed8; }
+        [x-cloak] { display: none !important; }
+        .timer-warning { color: #b91c1c; animation: pulse 1.2s infinite; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .desmos-panel { box-shadow: -8px 0 32px rgba(15,23,42,0.10); }
+        .calendar-day { min-height: 96px; }
+        .nav-link { position: relative; }
+        .nav-link::after { content: ''; position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: #1d4ed8; transform: scaleX(0); transition: transform 0.2s; }
+        .nav-link.active::after { transform: scaleX(1); }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .choice-text { pointer-events: none; }
+        
+        @media (max-width: 767px) {
+            .mobile-exam-scroll { overflow-y: auto !important; -webkit-overflow-scrolling: touch; }
+            .mobile-safe-bottom { padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+            .choice-btn { min-height: 56px; }
+        }
+    </style>
+</head>
+<body x-data="bluebookApp()" x-init="init()" class="text-slate-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- HEADER -->
+    <header class="bg-white border-b border-slate-200 h-16 flex items-center justify-between px-4 md:px-8 shrink-0 z-30">
+        <div class="flex items-center space-x-3 cursor-pointer" @click="currentView = 'home'">
+            <div class="w-9 h-9 bg-blue-700 rounded-lg flex items-center justify-center text-white font-bold text-sm tracking-tight">BP</div>
+            <div>
+                <h1 class="font-bold text-slate-900 text-base tracking-tight leading-none">BluePrep</h1>
+                <p class="text-[11px] text-slate-500 leading-none mt-0.5">Digital SAT Practice</p>
+            </div>
+        </div>
+        
+        <div class="flex items-center space-x-2 md:space-x-4">
+            <template x-if="currentView === 'exam'">
+                <div class="flex items-center space-x-2 md:space-x-3">
+                    <span class="text-xs md:text-sm font-semibold text-slate-700 hidden sm:block" x-text="currentModuleName()"></span>
+                    <div class="px-2.5 md:px-3 py-1.5 bg-slate-100 rounded-md font-mono font-semibold text-sm tracking-wide" :class="timeLeft < 300 ? 'timer-warning bg-red-50' : 'text-slate-800'">
+                        <span x-text="formatTime(timeLeft)"></span>
+                    </div>
+                    <button @click="pauseExam()" class="text-xs md:text-sm px-2.5 md:px-3 py-1.5 border border-slate-300 rounded-md hover:bg-slate-50 text-slate-700 font-medium transition">Pause</button>
+                    <button @click="skipModuleConfirm = true" class="hidden sm:block text-sm px-3 py-1.5 border border-slate-300 rounded-md hover:bg-slate-50 text-slate-700 font-medium transition">Skip Module</button>
+                </div>
+            </template>
+            
+            <nav class="hidden md:flex items-center space-x-1">
+                <button @click="currentView = 'home'" :class="currentView === 'home' ? 'active text-blue-700 bg-blue-50/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'" class="nav-link px-3 py-2 rounded-md text-sm font-medium transition">Home</button>
+                <button @click="currentView = 'desmos-guide'" :class="currentView === 'desmos-guide' ? 'active text-blue-700 bg-blue-50/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'" class="nav-link px-3 py-2 rounded-md text-sm font-medium transition">Desmos Guide</button>
+                <button @click="currentView = 'study-plan'" :class="currentView === 'study-plan' ? 'active text-blue-700 bg-blue-50/50' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'" class="nav-link px-3 py-2 rounded-md text-sm font-medium transition">Study Plan</button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- MOBILE NAV -->
+    <div class="md:hidden bg-white border-b border-slate-200 flex justify-around py-2.5 shrink-0">
+        <button @click="currentView = 'home'" class="text-xs font-semibold text-slate-700">Home</button>
+        <button @click="currentView = 'desmos-guide'" class="text-xs font-semibold text-slate-700">Desmos</button>
+        <button @click="currentView = 'study-plan'" class="text-xs font-semibold text-slate-700">Plan</button>
+    </div>
+
+    <main class="flex-1 overflow-hidden relative bg-slate-50">
+
+        <!-- HOME -->
+        <template x-if="currentView === 'home'">
+            <div class="h-full overflow-y-auto p-5 md:p-10">
+                <div class="max-w-5xl mx-auto space-y-8">
+                    
+                    <!-- Hero -->
+                    <div class="bg-white rounded-2xl app-shadow p-8 md:p-12">
+                        <div class="flex flex-col md:flex-row md:items-center justify-between gap-8">
+                            <div class="max-w-2xl">
+                                <p class="text-blue-700 font-semibold text-sm mb-2 uppercase tracking-wider">Adaptive SAT Practice</p>
+                                <h2 class="text-4xl md:text-5xl font-extrabold text-slate-900 mb-4 tracking-tight">Prepare for test day.</h2>
+                                <p class="text-slate-600 text-lg leading-relaxed">A full-length Digital SAT mock exam with a Bluebook-style interface, an embedded Desmos graphing calculator, detailed answer explanations for every question, and a complete four-week study plan.</p>
+                            </div>
+                            <div class="w-28 h-28 bg-blue-50 rounded-2xl flex items-center justify-center shrink-0 border border-blue-100">
+                                <svg class="w-14 h-14 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Stats -->
+                    <div class="grid md:grid-cols-3 gap-5">
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="w-11 h-11 bg-blue-50 rounded-lg flex items-center justify-center mb-4 text-blue-700 font-bold">RW</div>
+                            <h3 class="font-bold text-slate-900 text-lg mb-1">Reading & Writing</h3>
+                            <p class="text-sm text-slate-600">54 questions across 2 modules, 32 minutes each</p>
+                        </div>
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="w-11 h-11 bg-blue-50 rounded-lg flex items-center justify-center mb-4 text-blue-700 font-bold">M</div>
+                            <h3 class="font-bold text-slate-900 text-lg mb-1">Math</h3>
+                            <p class="text-sm text-slate-600">44 questions across 2 modules, 35 minutes each</p>
+                        </div>
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="w-11 h-11 bg-blue-50 rounded-lg flex items-center justify-center mb-4">
+                                <svg class="w-6 h-6 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
+                            </div>
+                            <h3 class="font-bold text-slate-900 text-lg mb-1">Built-in Desmos</h3>
+                            <p class="text-sm text-slate-600">Graphing calculator integrated directly into the test interface</p>
+                        </div>
+                    </div>
+
+                    <!-- Start Exam -->
+                    <div class="bg-white rounded-2xl app-shadow p-8 border border-slate-100">
+                        <h3 class="text-xl font-bold text-slate-900 mb-5">Start a full-length practice test</h3>
+                        <div class="grid md:grid-cols-2 gap-5 mb-6">
+                            <div class="border border-slate-200 rounded-xl p-5">
+                                <h4 class="font-bold text-slate-900 mb-1">Full Exam Mode</h4>
+                                <p class="text-sm text-slate-600">98 questions with adaptive module timing and detailed score reporting.</p>
+                            </div>
+                            <div class="border border-slate-200 rounded-xl p-5">
+                                <h4 class="font-bold text-slate-900 mb-1">Desmos Walkthroughs</h4>
+                                <p class="text-sm text-slate-600">Step-by-step graphing instructions for every graphing question.</p>
+                            </div>
+                        </div>
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <button @click="startExam()" class="flex-1 bg-blue-700 hover:bg-blue-800 text-white font-semibold py-3 px-6 rounded-xl transition shadow-sm">Start Full Exam</button>
+                            <button @click="currentView = 'desmos-guide'" class="flex-1 border border-slate-300 hover:bg-slate-50 text-slate-800 font-semibold py-3 px-6 rounded-xl transition">Review Desmos Guide</button>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-5">This is an unofficial practice tool for SAT preparation. Questions are designed in the style of the Digital SAT.</p>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <!-- STUDY PLAN -->
+        <template x-if="currentView === 'study-plan'">
+            <div class="h-full overflow-y-auto p-5 md:p-10">
+                <div class="max-w-5xl mx-auto">
+                    <h2 class="text-3xl font-bold text-slate-900 mb-2">Four-Week Study Plan</h2>
+                    <p class="text-slate-600 mb-8">A structured schedule to build skills, take practice tests, and review mistakes.</p>
+                    
+                    <div class="bg-white rounded-2xl app-shadow p-6 md:p-8 border border-slate-100 overflow-x-auto">
+                        <div class="grid grid-cols-7 gap-2 min-w-[720px]">
+                            <div class="text-center font-bold text-slate-700 py-2.5 bg-slate-100 rounded-lg text-sm">Sun</div>
+                            <div class="text-center font-bold text-slate-700 py-2.5 bg-slate-100 rounded-lg text-sm">Mon</div>
+                            <div class="text-center font-bold text-slate-700 py-2.5 bg-slate-100 rounded-lg text-sm">Tue</div>
+                            <div class="text-center font-bold text-slate-700 py-2.5 bg-slate-100 rounded-lg text-sm">Wed</div>
+                            <div class="text-center font-bold text-slate-700 py-2.5 bg-slate-100 rounded-lg text-sm">Thu</div>
+                            <div class="text-center font-bold text-slate-700 py-2.5 bg-slate-100 rounded-lg text-sm">Fri</div>
+                            <div class="text-center font-bold text-slate-700 py-2.5 bg-slate-100 rounded-lg text-sm">Sat</div>
+
+                            <div class="calendar-day bg-slate-50 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-400">W0</span></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 1</span><p class="text-slate-500 mt-1.5 leading-snug">Diagnostic</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 2</span><p class="text-slate-500 mt-1.5 leading-snug">RW Skills</p></div>
+                            <div class="calendar-day bg-blue-50 border border-blue-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-800">Day 3</span><p class="text-blue-700 mt-1.5 font-medium leading-snug">Desmos Basics</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 4</span><p class="text-slate-500 mt-1.5 leading-snug">Math Algebra</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 5</span><p class="text-slate-500 mt-1.5 leading-snug">Mixed Drills</p></div>
+                            <div class="calendar-day bg-blue-100 border border-blue-200 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-900">Day 6</span><p class="text-blue-800 mt-1.5 font-medium leading-snug">Practice Test 1</p></div>
+
+                            <div class="calendar-day bg-green-50 border border-green-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-green-800">Day 7</span><p class="text-green-700 mt-1.5 font-medium leading-snug">Review PT1</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 8</span><p class="text-slate-500 mt-1.5 leading-snug">Reading Deep Dive</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 9</span><p class="text-slate-500 mt-1.5 leading-snug">Grammar Rules</p></div>
+                            <div class="calendar-day bg-blue-50 border border-blue-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-800">Day 10</span><p class="text-blue-700 mt-1.5 font-medium leading-snug">Graphing Tricks</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 11</span><p class="text-slate-500 mt-1.5 leading-snug">Advanced Math</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 12</span><p class="text-slate-500 mt-1.5 leading-snug">Weak Topics</p></div>
+                            <div class="calendar-day bg-blue-100 border border-blue-200 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-900">Day 13</span><p class="text-blue-800 mt-1.5 font-medium leading-snug">Practice Test 2</p></div>
+
+                            <div class="calendar-day bg-green-50 border border-green-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-green-800">Day 14</span><p class="text-green-700 mt-1.5 font-medium leading-snug">Review PT2</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 15</span><p class="text-slate-500 mt-1.5 leading-snug">Words in Context</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 16</span><p class="text-slate-500 mt-1.5 leading-snug">Text Structure</p></div>
+                            <div class="calendar-day bg-blue-50 border border-blue-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-800">Day 17</span><p class="text-blue-700 mt-1.5 font-medium leading-snug">Systems & Quadratics</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 18</span><p class="text-slate-500 mt-1.5 leading-snug">Geometry</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 19</span><p class="text-slate-500 mt-1.5 leading-snug">Timed Drills</p></div>
+                            <div class="calendar-day bg-blue-100 border border-blue-200 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-900">Day 20</span><p class="text-blue-800 mt-1.5 font-medium leading-snug">Practice Test 3</p></div>
+
+                            <div class="calendar-day bg-green-50 border border-green-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-green-800">Day 21</span><p class="text-green-700 mt-1.5 font-medium leading-snug">Review PT3</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 22</span><p class="text-slate-500 mt-1.5 leading-snug">Final RW Review</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 23</span><p class="text-slate-500 mt-1.5 leading-snug">Final Math Review</p></div>
+                            <div class="calendar-day bg-blue-50 border border-blue-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-800">Day 24</span><p class="text-blue-700 mt-1.5 font-medium leading-snug">Desmos Marathon</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 25</span><p class="text-slate-500 mt-1.5 leading-snug">Light Review</p></div>
+                            <div class="calendar-day bg-white border border-slate-100 rounded-lg p-2.5 text-xs"><span class="font-bold text-slate-700">Day 26</span><p class="text-slate-500 mt-1.5 leading-snug">Rest & Prep</p></div>
+                            <div class="calendar-day bg-blue-200 border border-blue-300 rounded-lg p-2.5 text-xs"><span class="font-bold text-blue-900">Day 27</span><p class="text-blue-900 mt-1.5 font-bold leading-snug">Final Practice Test</p></div>
+                        </div>
+                        
+                        <div class="mt-6 flex flex-wrap gap-4 text-sm">
+                            <div class="flex items-center gap-2"><div class="w-4 h-4 bg-blue-50 border border-blue-100 rounded"></div><span class="text-slate-600">Desmos Study</span></div>
+                            <div class="flex items-center gap-2"><div class="w-4 h-4 bg-blue-100 border border-blue-200 rounded"></div><span class="text-slate-600">Practice Test</span></div>
+                            <div class="flex items-center gap-2"><div class="w-4 h-4 bg-green-50 border border-green-100 rounded"></div><span class="text-slate-600">Review Day</span></div>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                        <h3 class="font-bold text-slate-900 mb-3 text-lg">How to use this plan</h3>
+                        <ul class="space-y-2 text-sm text-slate-600">
+                            <li class="flex gap-2"><span class="text-blue-700 font-bold">Sat</span> Take a full timed practice test without interruptions.</li>
+                            <li class="flex gap-2"><span class="text-green-700 font-bold">Sun</span> Review every incorrect or skipped question and log weak areas.</li>
+                            <li class="flex gap-2"><span class="text-blue-700 font-bold">Wed</span> Complete the Desmos lesson for that week.</li>
+                            <li class="flex gap-2"><span class="text-slate-700 font-bold">Mon-Fri</span> Target the specific skills assigned each day.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <!-- DESMOS GUIDE -->
+        <template x-if="currentView === 'desmos-guide'">
+            <div class="h-full overflow-y-auto p-5 md:p-10">
+                <div class="max-w-4xl mx-auto space-y-6">
+                    <div class="bg-white rounded-2xl app-shadow p-8 md:p-10 border border-slate-100">
+                        <h2 class="text-3xl font-bold text-slate-900 mb-3">Desmos for SAT Math</h2>
+                        <p class="text-slate-600 text-lg">Efficient techniques for solving graphing and algebra questions faster on test day.</p>
+                    </div>
+
+                    <div class="grid md:grid-cols-2 gap-5">
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="flex items-center gap-3 mb-3">
+                                <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-800 font-bold text-sm">1</div>
+                                <h3 class="font-bold text-slate-900">Solve equations</h3>
+                            </div>
+                            <p class="text-sm text-slate-600 mb-3">Type the equation directly, for example <code class="bg-slate-100 px-2 py-1 rounded text-xs font-mono">2x+3=11</code>, then click the x-intercept.</p>
+                        </div>
+
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="flex items-center gap-3 mb-3">
+                                <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-800 font-bold text-sm">2</div>
+                                <h3 class="font-bold text-slate-900">Find maximums and minimums</h3>
+                            </div>
+                            <p class="text-sm text-slate-600 mb-3">Graph <code class="bg-slate-100 px-2 py-1 rounded text-xs font-mono">y=x^2-6x+11</code> and click the vertex to read its coordinates.</p>
+                        </div>
+
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="flex items-center gap-3 mb-3">
+                                <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-800 font-bold text-sm">3</div>
+                                <h3 class="font-bold text-slate-900">Find intersections</h3>
+                            </div>
+                            <p class="text-sm text-slate-600 mb-3">Enter both equations, such as <code class="bg-slate-100 px-2 py-1 rounded text-xs font-mono">y=2x+1</code> and <code class="bg-slate-100 px-2 py-1 rounded text-xs font-mono">y=x^2-4x+5</code>, then click the intersection points.</p>
+                        </div>
+
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="flex items-center gap-3 mb-3">
+                                <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-800 font-bold text-sm">4</div>
+                                <h3 class="font-bold text-slate-900">Use sliders</h3>
+                            </div>
+                            <p class="text-sm text-slate-600 mb-3">Type <code class="bg-slate-100 px-2 py-1 rounded text-xs font-mono">y=a(x-h)^2+k</code> and Desmos will generate sliders for a, h, and k.</p>
+                        </div>
+
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="flex items-center gap-3 mb-3">
+                                <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-800 font-bold text-sm">5</div>
+                                <h3 class="font-bold text-slate-900">Regression</h3>
+                            </div>
+                            <p class="text-sm text-slate-600 mb-3">Enter data in a table, then type <code class="bg-slate-100 px-2 py-1 rounded text-xs font-mono">y_1~mx_1+b</code> to find the line of best fit.</p>
+                        </div>
+
+                        <div class="bg-white rounded-xl p-6 app-shadow border border-slate-100">
+                            <div class="flex items-center gap-3 mb-3">
+                                <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-800 font-bold text-sm">6</div>
+                                <h3 class="font-bold text-slate-900">Adjust the window</h3>
+                            </div>
+                            <p class="text-sm text-slate-600 mb-3">Open the wrench icon to set xmin, xmax, ymin, and ymax. Zoom out to see the overall shape and zoom in to read exact intercepts.</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-blue-50 border border-blue-100 rounded-xl p-6">
+                        <h3 class="font-bold text-blue-900 mb-3">Important reminders</h3>
+                        <ul class="space-y-2 text-sm text-blue-800">
+                            <li>The real SAT uses Desmos Test Mode, which does not allow saving or loading graphs.</li>
+                            <li>Practice using Desmos before test day, but do not rely on it for questions that are faster by hand.</li>
+                            <li>Always verify that the value you read matches what the question is asking for.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <!-- EXAM VIEW -->
+        <template x-if="currentView === 'exam'">
+            <div class="h-full flex flex-col md:flex-row mobile-exam-scroll md:overflow-hidden">
+                
+                <!-- LEFT: Question -->
+                <div class="flex-none md:flex-1 md:flex md:flex-col md:min-w-0 bg-white">
+                    <div class="border-b border-slate-200 px-4 md:px-10 py-3 md:py-4 flex items-center justify-between bg-white">
+                        <div>
+                            <span class="text-xs font-bold text-blue-700 uppercase tracking-wider" x-text="currentModuleName()"></span>
+                            <h2 class="text-base md:text-lg font-bold text-slate-900" x-text="'Question ' + currentQuestionNumber() + ' of ' + currentModuleTotal()"></h2>
+                        </div>
+                        <button @click="markForReview()" :class="isMarkedForReview ? 'bg-amber-100 text-amber-800 border-amber-300' : 'border-slate-300 text-slate-700 hover:bg-slate-50'" class="px-3 py-1.5 border rounded-md text-xs md:text-sm font-semibold transition">
+                            <span x-text="isMarkedForReview ? 'Marked' : 'Mark'"></span>
+                        </button>
+                    </div>
+
+                    <div class="p-4 md:p-10">
+                        <div class="max-w-3xl mx-auto">
+                            <div class="mb-5 md:mb-6">
+                                <p class="text-slate-700 leading-relaxed text-base md:text-lg mb-4 md:mb-5" x-html="currentQuestion().passage"></p>
+                                <p class="text-slate-900 font-semibold text-base md:text-lg" x-html="currentQuestion().stem"></p>
+                            </div>
+
+                            <!-- Desmos Tip -->
+                            <div x-show="currentQuestion().desmos" class="bg-blue-50 border border-blue-200 rounded-xl p-4 md:p-5 mb-5 md:mb-6">
+                                <div class="flex items-center gap-2 mb-3">
+                                    <svg class="w-5 h-5 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
+                                    <h4 class="font-bold text-blue-900 text-sm">Desmos Tip</h4>
+                                </div>
+                                <p class="text-sm text-blue-800 mb-3" x-html="currentQuestion().desmosGuide"></p>
+                                <div class="flex flex-wrap gap-2 mb-3">
+                                    <template x-for="expr in currentQuestion().desmosExpr" :key="expr">
+                                        <code class="bg-white border border-blue-200 px-2.5 py-1 rounded text-xs text-blue-800 font-mono" x-text="expr"></code>
+                                    </template>
+                                </div>
+                                <button @click="copyDesmosExpressions()" class="text-xs px-3 py-1.5 bg-white border border-blue-300 text-blue-800 rounded-md hover:bg-blue-100 transition font-medium">
+                                    <span x-text="copied ? 'Copied' : 'Copy expressions'"></span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Desktop only Back/Next -->
+                    <div class="hidden md:flex border-t border-slate-200 px-5 md:px-10 py-4 justify-between items-center bg-white mt-auto">
+                        <button @click="prevQuestion()" :disabled="currentIndex === 0" class="px-5 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition">Back</button>
+                        <button @click="nextQuestion()" class="px-6 py-2 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-lg transition" x-text="isLastQuestion() ? 'Review' : 'Next'"></button>
+                    </div>
+                </div>
+
+                <!-- RIGHT: Choices + Tools -->
+                <div class="flex-none w-full md:w-[440px] bg-slate-50 border-t md:border-t-0 md:border-l border-slate-200">
+                    
+                    <div class="p-4 md:p-7">
+                        <p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 md:mb-4">Choose 1 answer</p>
+                        <div class="space-y-2.5 md:space-y-3">
+                            <template x-for="(choice, idx) in currentQuestion().choices" :key="idx">
+                                <button @click="selectAnswer(String.fromCharCode(65+idx))" 
+                                        class="choice-btn w-full text-left p-3 md:p-4 rounded-xl border transition flex items-start gap-3"
+                                        :class="answers[currentQuestion().id] === String.fromCharCode(65+idx) ? 'option-selected border-blue-700 bg-blue-50' : 'bg-white border-slate-200 hover:border-blue-300'">
+                                    <span class="option-letter border shrink-0" :class="answers[currentQuestion().id] === String.fromCharCode(65+idx) ? 'bg-blue-700 border-blue-700 text-white' : 'border-slate-300 text-slate-600 bg-white'" x-text="String.fromCharCode(65+idx)"></span>
+                                    <span class="choice-text text-slate-800 text-sm md:text-base pt-1" x-text="choice"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-slate-200 bg-white p-4 md:p-5 mobile-safe-bottom">
+                        <div class="flex gap-3 mb-3">
+                            <button @click="toggleCalculator()" class="flex-1 py-3 md:py-2.5 px-3 bg-slate-100 hover:bg-slate-200 rounded-lg text-sm font-semibold text-slate-700 transition flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                                Calculator
+                            </button>
+                            <button @click="toggleDesmos()" class="flex-1 py-3 md:py-2.5 px-3 bg-blue-100 hover:bg-blue-200 rounded-lg text-sm font-semibold text-blue-800 transition flex items-center justify-center gap-2">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
+                                Desmos
+                            </button>
+                        </div>
+                        <div class="flex gap-3">
+                            <button @click="endExamConfirm = true" class="flex-1 py-3 md:py-2.5 border border-red-200 text-red-700 hover:bg-red-50 rounded-lg text-sm font-semibold transition">End Exam</button>
+                            <button @click="skipModuleConfirm = true" class="md:hidden flex-1 py-3 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-sm font-semibold transition">Skip</button>
+                        </div>
+                        <!-- Mobile Back/Next -->
+                        <div class="flex md:hidden justify-between mt-3 pt-3 border-t border-slate-200">
+                            <button @click="prevQuestion()" :disabled="currentIndex === 0" class="px-5 py-2.5 border border-slate-300 rounded-lg text-slate-700 font-semibold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition">Back</button>
+                            <button @click="nextQuestion()" class="px-6 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-lg transition" x-text="isLastQuestion() ? 'Review' : 'Next'"></button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DESMOS PANEL -->
+                <div x-show="desmosOpen" class="fixed inset-0 md:inset-y-0 md:right-0 md:left-auto w-full md:w-[540px] bg-white desmos-panel z-40 flex flex-col" x-cloak>
+                    <div class="border-b border-slate-200 px-5 py-4 flex items-center justify-between bg-slate-50 shrink-0">
+                        <div>
+                            <h3 class="font-bold text-slate-900">Desmos Graphing Calculator</h3>
+                            <p class="text-xs text-slate-500 mt-0.5" x-show="currentQuestion().desmos">Paste copied expressions into the left column</p>
+                        </div>
+                        <button @click="desmosOpen = false" class="text-slate-500 hover:text-slate-800 text-2xl px-2 leading-none">&times;</button>
+                    </div>
+                    <div class="flex-1 relative min-h-0">
+                        <template x-if="desmosLoaded">
+                            <iframe :src="desmosUrl" class="absolute inset-0 w-full h-full border-0" title="Desmos Calculator" allow="fullscreen"></iframe>
+                        </template>
+                    </div>
+                    <div class="bg-blue-50 border-t border-blue-100 p-3 shrink-0">
+                        <p class="text-xs text-blue-800" x-show="currentQuestion().desmos">Copy the expressions above and paste them into the Desmos expression list with Ctrl+V.</p>
+                        <p class="text-xs text-blue-800" x-show="!currentQuestion().desmos">Desmos is ready. Type any function or equation to graph.</p>
+                    </div>
+                </div>
+
+                <!-- CALCULATOR PANEL -->
+                <div x-show="calculatorOpen" class="fixed inset-0 md:inset-y-0 md:right-0 md:left-auto w-full md:w-[360px] bg-white desmos-panel z-40 flex flex-col" x-cloak>
+                    <div class="border-b border-slate-200 px-5 py-4 flex items-center justify-between bg-slate-50 shrink-0">
+                        <h3 class="font-bold text-slate-900">Calculator</h3>
+                        <button @click="calculatorOpen = false" class="text-slate-500 hover:text-slate-800 text-2xl px-2 leading-none">&times;</button>
+                    </div>
+                    <div class="flex-1 p-5 flex flex-col min-h-0">
+                        <div class="bg-slate-100 rounded-xl p-4 mb-4 text-right font-mono text-2xl text-slate-900 break-all min-h-[64px] flex items-center justify-end" x-text="calcDisplay || '0'"></div>
+                        <div class="grid grid-cols-4 gap-2 flex-1">
+                            <template x-for="btn in calcButtons">
+                                <button @click="handleCalc(btn)" class="py-4 md:py-3 rounded-lg font-semibold text-lg md:text-sm transition" 
+                                        :class="['C','⌫'].includes(btn) ? 'bg-red-100 text-red-700 hover:bg-red-200' : ['÷','×','−','+','='].includes(btn) ? 'bg-blue-700 text-white hover:bg-blue-800' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'" x-text="btn"></button>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <!-- PAUSED -->
+        <template x-if="currentView === 'paused'">
+            <div class="h-full flex items-center justify-center p-5 bg-slate-50">
+                <div class="bg-white rounded-2xl app-shadow p-10 max-w-md w-full text-center border border-slate-100">
+                    <div class="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-5 border border-blue-100">
+                        <svg class="w-8 h-8 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </div>
+                    <h2 class="text-2xl font-bold text-slate-900 mb-2">Exam Paused</h2>
+                    <p class="text-slate-600 mb-6">The timer is stopped. Your answers are saved.</p>
+                    <div class="text-4xl font-mono font-bold text-blue-700 mb-7" x-text="formatTime(timeLeft)"></div>
+                    <button @click="resumeExam()" class="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-3 rounded-xl transition">Resume Exam</button>
+                </div>
+            </div>
+        </template>
+
+        <!-- REVIEW -->
+        <template x-if="currentView === 'review'">
+            <div class="h-full overflow-y-auto p-5 md:p-10 bg-slate-50">
+                <div class="max-w-4xl mx-auto">
+                    <h2 class="text-3xl font-bold text-slate-900 mb-2">Review Module</h2>
+                    <p class="text-slate-600 mb-6">Check your answers before submitting this module.</p>
+
+                    <div class="grid grid-cols-5 sm:grid-cols-7 md:grid-cols-10 gap-2 mb-8">
+                        <template x-for="(q, idx) in currentModuleQuestions()" :key="q.id">
+                            <button @click="jumpToQuestion(idx)" class="aspect-square rounded-lg border text-sm font-semibold transition flex flex-col items-center justify-center"
+                                    :class="getQuestionNavClass(idx)">
+                                <span x-text="idx + 1"></span>
+                                <span class="text-[10px] font-normal" x-text="answers[q.id] || '-'"></span>
+                            </button>
+                        </template>
+                    </div>
+
+                    <div class="flex justify-between">
+                        <button @click="currentView = 'exam'" class="px-6 py-2.5 border border-slate-300 rounded-lg text-slate-700 font-semibold hover:bg-slate-50 transition">Back to Exam</button>
+                        <button @click="submitModule()" class="px-6 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-lg transition">Submit Module</button>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+        <!-- MODULE BREAK -->
+        <template x-if="currentView === 'module-break'">
+            <div class="h-full flex items-center justify-center p-5 bg-slate-50">
+                <div class="bg-white rounded-2xl app-shadow p-10 max-w-lg w-full text-center border border-slate-100">
+                    <h2 class="text-2xl font-bold text-slate-900 mb-3" x-text="completedModuleName() + ' Complete'"></h2>
+                    <p class="text-slate-600 mb-6">Take a short break before starting the next module.</p>
+                    <div class="bg-blue-50 rounded-xl p-4 mb-7 border border-blue-100">
+                        <p class="text-sm text-blue-800">On the official SAT, your timer for the next module will begin once you continue.</p>
+                    </div>
+                    <button @click="startNextModule()" class="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-3 rounded-xl transition" x-text="'Start ' + nextModuleName()"></button>
+                </div>
+            </div>
+        </template>
+
+        <!-- RESULTS -->
+        <template x-if="currentView === 'results'">
+            <div class="h-full overflow-y-auto p-5 md:p-10 bg-slate-50">
+                <div class="max-w-4xl mx-auto">
+                    <div class="bg-white rounded-2xl app-shadow p-10 text-center mb-6 border border-slate-100">
+                        <h2 class="text-3xl font-bold text-slate-900 mb-2">Practice Test Complete</h2>
+                        <p class="text-slate-600 mb-8">Review your performance below.</p>
+                        
+                        <div class="grid md:grid-cols-3 gap-5 mb-8">
+                            <div class="bg-blue-50 rounded-xl p-6 border border-blue-100">
+                                <p class="text-sm text-blue-800 font-semibold mb-1">Reading & Writing</p>
+                                <p class="text-3xl font-bold text-blue-900" x-text="getModuleScore('RW1') + getModuleScore('RW2') + ' / 54'"></p>
+                            </div>
+                            <div class="bg-blue-50 rounded-xl p-6 border border-blue-100">
+                                <p class="text-sm text-blue-800 font-semibold mb-1">Math</p>
+                                <p class="text-3xl font-bold text-blue-900" x-text="getModuleScore('M1') + getModuleScore('M2') + ' / 44'"></p>
+                            </div>
+                            <div class="bg-slate-100 rounded-xl p-6 border border-slate-200">
+                                <p class="text-sm text-slate-600 font-semibold mb-1">Total Raw Score</p>
+                                <p class="text-3xl font-bold text-slate-900" x-text="totalCorrect + ' / 98'"></p>
+                            </div>
+                        </div>
+
+                        <button @click="resetExam()" class="px-8 py-3 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl transition">Return Home</button>
+                    </div>
+
+                    <div class="bg-white rounded-2xl app-shadow p-6 md:p-8 border border-slate-100">
+                        <h3 class="text-xl font-bold text-slate-900 mb-5">Question Review</h3>
+                        <div class="space-y-5">
+                            <template x-for="(q, idx) in allQuestions" :key="q.id">
+                                <div class="p-5 rounded-xl border" :class="answers[q.id] === q.answer ? 'bg-green-50 border-green-200' : answers[q.id] ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'">
+                                    <div class="flex flex-wrap justify-between items-start gap-3 mb-3">
+                                        <div>
+                                            <span class="font-bold text-slate-900" x-text="'Question ' + (idx + 1) + ' — ' + q.module"></span>
+                                            <span class="text-xs text-slate-500 ml-2" x-text="q.domain"></span>
+                                        </div>
+                                        <span class="text-xs font-bold px-2.5 py-1 rounded" :class="answers[q.id] === q.answer ? 'bg-green-200 text-green-900' : answers[q.id] ? 'bg-red-200 text-red-900' : 'bg-slate-200 text-slate-700'" x-text="answers[q.id] === q.answer ? 'Correct' : answers[q.id] ? 'Incorrect' : 'Unanswered'"></span>
+                                    </div>
+                                    <p class="text-sm text-slate-800 mb-3" x-html="q.stem"></p>
+                                    <p class="text-sm mb-3">
+                                        <span class="text-slate-500">Your answer:</span> <span class="font-semibold" x-text="answers[q.id] || '-'"></span>
+                                        <span class="text-slate-500 ml-4">Correct:</span> <span class="font-semibold text-green-800" x-text="q.answer"></span>
+                                    </p>
+                                    <div class="text-sm text-slate-700 bg-white/70 rounded-lg p-4 mb-3 border border-slate-100">
+                                        <p class="font-bold text-slate-900 mb-1">Explanation</p>
+                                        <div x-html="q.explanation"></div>
+                                    </div>
+                                    <div x-show="q.desmos" class="text-sm text-blue-800 bg-blue-50 rounded-lg p-4 border border-blue-100">
+                                        <p class="font-bold mb-1">Desmos Guide</p>
+                                        <div x-html="q.desmosGuide"></div>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+
+    </main>
+
+    <!-- CONFIRM MODALS -->
+    <div x-show="skipModuleConfirm" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" x-cloak>
+        <div class="bg-white rounded-2xl p-7 max-w-sm w-full app-shadow border border-slate-100">
+            <h3 class="text-lg font-bold text-slate-900 mb-2">Skip this module?</h3>
+            <p class="text-sm text-slate-600 mb-5">Your current answers will be saved, and you will move to the next module immediately.</p>
+            <div class="flex gap-3">
+                <button @click="skipModuleConfirm = false" class="flex-1 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold hover:bg-slate-50 transition">Cancel</button>
+                <button @click="skipModule()" class="flex-1 py-2 bg-blue-700 text-white rounded-lg hover:bg-blue-800 font-semibold transition">Skip</button>
+            </div>
+        </div>
+    </div>
+
+    <div x-show="endExamConfirm" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" x-cloak>
+        <div class="bg-white rounded-2xl p-7 max-w-sm w-full app-shadow border border-slate-100">
+            <h3 class="text-lg font-bold text-slate-900 mb-2">End exam?</h3>
+            <p class="text-sm text-slate-600 mb-5">You will exit the exam and view your score report.</p>
+            <div class="flex gap-3">
+                <button @click="endExamConfirm = false" class="flex-1 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold hover:bg-slate-50 transition">Cancel</button>
+                <button @click="endExam()" class="flex-1 py-2 bg-red-700 text-white rounded-lg hover:bg-red-800 font-semibold transition">End Exam</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const rw1Questions = [
+            { id:"RW1-01", module:"RW1", domain:"Craft and Structure - Words in Context", passage:`The earliest version of the harbor map was assembled from sailors' recollections rather than systematic measurements. Its creator explicitly invited later navigators to correct it, presenting the map as ______ rather than definitive.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["incidental","exhaustive","provisional","unassailable"], answer:"C", explanation:`<b>Correct: C. provisional</b><br><br>"Provisional" means temporary and subject to later revision. Because the creator invited corrections, the map was not final. "Exhaustive" and "unassailable" both imply completeness or certainty, which contradict the invitation to revise. "Incidental" means secondary or unimportant, which does not fit.` },
+            { id:"RW1-02", module:"RW1", domain:"Craft and Structure - Words in Context", passage:`A useful diagram does not reproduce every visible feature of an object. Instead, it must ______ the available detail into a form that preserves essential relationships while eliminating information irrelevant to the diagram's purpose.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["multiply","distill","disregard","obscure"], answer:"B", explanation:`<b>Correct: B. distill</b><br><br>"Distill" means to extract and concentrate the essential elements. A diagram should keep essential relationships and remove irrelevant details. "Disregard" suggests ignoring everything, and "obscure" suggests making unclear, both of which are too negative. "Multiply" is the opposite of reducing detail.` },
+            { id:"RW1-03", module:"RW1", domain:"Craft and Structure - Words in Context", passage:`In laboratory trials, a compound released by a certain plant suppressed the germination of neighboring seeds, but only at concentrations far above those measured in the surrounding soil. Consequently, the claim that the compound substantially limits germination under natural conditions remains ______.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["unwarranted","inevitable","corroborated","inconsequential"], answer:"A", explanation:`<b>Correct: A. unwarranted</b><br><br>The effect occurred only at concentrations much higher than those found in nature, so the claim is not justified. "Corroborated" would mean supported, which is not the case. "Inevitable" and "inconsequential" do not fit the logical relationship.` },
+            { id:"RW1-04", module:"RW1", domain:"Craft and Structure - Words in Context", passage:`Earlier surveys of the workshop credited its celebrated director with nearly every design it produced, even when surviving sketches bore assistants' signatures. By identifying those assistants and tracing their contributions, a new exhibition seeks to ______ this imbalance in recognition.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["emulate","forestall","codify","redress"], answer:"D", explanation:`<b>Correct: D. redress</b><br><br>"Redress" means to correct or remedy an unfair situation. The exhibition corrects the imbalance by recognizing assistants. "Emulate" means imitate, "forestall" means prevent, and "codify" means organize into a code, none of which fit.` },
+            { id:"RW1-05", module:"RW1", domain:"Craft and Structure - Words in Context", passage:`Listeners could still identify a recurring rhythmic pattern after researchers masked several of its notes with noise. This result suggests that recognition of the pattern was relatively ______ to disruptions affecting individual sounds.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["susceptible","resilient","incidental","subordinate"], answer:"B", explanation:`<b>Correct: B. resilient</b><br><br>"Resilient" means able to recover from or withstand disruption. Because listeners still recognized the pattern when some notes were masked, recognition was resilient. "Susceptible" would mean easily affected, the opposite of the result.` },
+            { id:"RW1-06", module:"RW1", domain:"Craft and Structure - Text Structure", passage:`When workers removed fallen branches from a drainage channel, water initially moved through it more quickly. In a later trial, however, leaving one large branch in place slightly reduced the flow rate while allowing sediment to accumulate where new plants could take root. In this setting, a small obstruction proved useful precisely because it impeded the flow.`, stem:`Which choice best describes the function of the final sentence in the text as a whole?`, choices:["It explains why the newly established plants eventually prevented all drainage.","It introduces an alternative explanation that the trials did not investigate.","It draws a broader insight from the specific result described immediately before it.","It dismisses the measurements from the first trial as unreliable."], answer:"C", explanation:`<b>Correct: C</b><br><br>The final sentence summarizes the broader insight from the specific finding: an obstruction can be beneficial because it slows water flow enough to allow sediment accumulation and plant growth. It does not dismiss the first trial or introduce an alternative explanation.` },
+            { id:"RW1-07", module:"RW1", domain:"Craft and Structure - Text Structure", passage:`Mara knew that the clock above her desk was four minutes slow; a watchmaker had shown her how to correct it. Yet whenever she reached for the mechanism, she remembered her grandfather checking that same clock before their evening walks. Each evening, she polished the glass instead, leaving the hands undisturbed. The city's bells supplied the correct hour whenever she needed it.`, stem:`Which choice best states the main purpose of the text?`, choices:["To depict a character who values an object's personal associations more than its precision","To explain why a character doubts the competence of a professional repairer","To establish a conflict between two characters who disagree about preserving an object","To describe a technical problem that a character is determined to solve"], answer:"A", explanation:`<b>Correct: A</b><br><br>Mara knows how to fix the clock but chooses not to because it reminds her of her grandfather. The text emphasizes personal associations over precision. There is no conflict with another character or doubt about the watchmaker.` },
+            { id:"RW1-08", module:"RW1", domain:"Craft and Structure - Cross-Text", passage:`<b>Text 1:</b> Portable scanners have made architectural documentation more efficient. Researchers can now record intricate surfaces that previously required weeks of measurement, creating detailed records of buildings that might otherwise remain poorly documented. Such tools offer the possibility of more comprehensive architectural histories.<br><br><b>Text 2:</b> A scan can precisely record a building's present surface without revealing which parts were replaced a century ago. Unless researchers consult repair records and other historical evidence, a highly detailed scan may encourage an inaccurate account of the building's development.`, stem:`Based on the texts, how would the author of Text 2 most likely respond to Text 1?`, choices:["By arguing that portable scanners are too inaccurate to contribute to architectural research","By claiming that historical repair records can replace all direct examination of buildings","By asserting that increased scanning resolution resolves most problems of historical interpretation","By acknowledging the benefits of detailed records while questioning whether those records alone ensure historical completeness"], answer:"D", explanation:`<b>Correct: D</b><br><br>Text 2 acknowledges that scans are precise but argues that surface detail alone cannot reveal historical changes. The author would accept the benefits of scanning while questioning whether scans alone produce complete historical accounts.` },
+            { id:"RW1-09", module:"RW1", domain:"Information and Ideas - Central Ideas", passage:`A materials researcher initially tried to produce identical colors from batches of recycled glass. Slight differences in the glass, however, repeatedly altered the resulting pigments. Several artists collaborating on the project preferred this variability: the pigments allowed them to create effects that standardized commercial products could not easily reproduce. The researcher subsequently began documenting the range of possible colors rather than attempting to eliminate it.`, stem:`Which choice best states the main idea of the text?`, choices:["Commercial pigments generally contain more recycled material than experimental pigments do.","A feature initially treated as a technical problem became valuable for a different purpose.","Artists can predict the chemical composition of recycled glass more accurately than researchers can.","Standardizing recycled materials necessarily makes them unsuitable for artistic use."], answer:"B", explanation:`<b>Correct: B</b><br><br>The variability in color was initially a problem for standardization, but artists valued it for unique effects. The researcher then documented the range instead of trying to eliminate it. The other choices make claims not supported by the text.` },
+            { id:"RW1-10", module:"RW1", domain:"Information and Ideas - Evidence", passage:`Researchers observed that leaves with thicker wax layers lost water more slowly than leaves with thinner wax layers. Because the two groups also differed in surface roughness, the researchers proposed that the wax itself—not the roughness—was primarily responsible for the difference in water loss.`, stem:`Which finding, if true, would most directly support the researchers' proposal?`, choices:["Plants with thicker wax layers were more common in sunny locations than in shaded locations.","Surface roughness varied substantially among leaves collected from the same plant.","Removing wax increased water loss even when the leaves' surface roughness remained unchanged.","Both groups of leaves lost more water at higher temperatures than at lower temperatures."], answer:"C", explanation:`<b>Correct: C</b><br><br>If removing wax increases water loss while roughness stays the same, this isolates wax as the cause. The other options do not test whether wax or roughness is responsible.` },
+            { id:"RW1-11", module:"RW1", domain:"Information and Ideas - Evidence", passage:`A student claims that the shopkeeper in the fictional novel <i>The Unfinished Inventory</i> understands his store primarily through spatial memory rather than through written records.`, stem:`Which quotation from the novel would most effectively support the student's claim?`, choices:["'Before unlocking the front door, he swept the narrow strip of pavement beneath the window.'","'He had inherited the store from an uncle whose handwriting still appeared on several labels.'","'The drawer contained receipts, three broken pencils, and a key that opened no familiar lock.'","'The ledger insisted that two blue bowls remained, but the empty place beside the flour jars told him otherwise, and he trusted the shelf.'"], answer:"D", explanation:`<b>Correct: D</b><br><br>This quotation directly shows the shopkeeper trusting spatial evidence (the empty shelf) over the written ledger. The other quotations do not contrast spatial memory with written records.` },
+            { id:"RW1-12", module:"RW1", domain:"Information and Ideas - Quantitative", passage:`Researchers measured the timing of flowering and pollinator emergence under control and warming conditions. Lower day numbers indicate earlier events.<br><br><table class="text-sm border-collapse mt-2"><tr class="border-b"><th class="text-left pr-4">Site A</th><td class="pr-4">Flowering control 40, warming 34</td><td>Pollinator emergence control 42, warming 41</td></tr><tr class="border-b"><th class="text-left pr-4">Site B</th><td class="pr-4">Flowering control 36, warming 34</td><td>Pollinator emergence control 38, warming 35</td></tr><tr><th class="text-left pr-4">Site C</th><td class="pr-4">Flowering control 48, warming 47</td><td>Pollinator emergence control 49, warming 48</td></tr></table>`, stem:`Which choice most effectively uses data from the table to support the conclusion that warming increased the interval between flowering and pollinator emergence at Site A more than at either of the other sites?`, choices:["At Site A, the interval increased from 2 days to 7 days, whereas it did not increase at Sites B or C.","At Site B, flowering and pollinator emergence both occurred earlier under warming conditions than under control conditions.","At Site C, flowering and pollinator emergence were each delayed by 1 day under warming conditions.","Under warming conditions, flowering occurred on the same day at Sites A and B."], answer:"A", explanation:`<b>Correct: A</b><br><br>At Site A, the interval was 42 − 40 = 2 days under control and 41 − 34 = 7 days under warming. At B, it decreased from 2 to 1; at C, it stayed at 1. Only choice A directly compares the change in interval across sites.` },
+            { id:"RW1-13", module:"RW1", domain:"Information and Ideas - Inferences", passage:`Environmental DNA from a fish species was detected in water collected near the bottom of a lake, although cameras had recorded the species only near the surface. DNA released near the surface can sink and may remain detectable for several weeks. The researchers therefore cautioned against treating the deep-water DNA detections as conclusive evidence of the fish's location.`, stem:`Which inference is best supported by the text?`, choices:["The fish could not survive near the bottom of the lake.","Camera recordings are always more useful than environmental DNA in studying fish.","The DNA detections alone do not establish that living members of the species occupied the sampled depth at the time of collection.","Environmental DNA becomes detectable only after it has moved away from the organism that released it."], answer:"C", explanation:`<b>Correct: C</b><br><br>Because DNA can sink and persist, its presence at a depth does not prove fish were there at the time of collection. The text does not compare cameras and DNA generally or claim fish cannot survive at the bottom.` },
+            { id:"RW1-14", module:"RW1", domain:"Information and Ideas - Evidence", passage:`A translator hypothesized that preserving unusual sentence structures from a source text would make a translation seem more culturally unfamiliar, even when unfamiliar place names were replaced with familiar ones. To test this hypothesis, readers were randomly assigned versions of the same story that differed only in sentence structure; all versions used the same familiar place names.`, stem:`Which result would most directly support the translator's hypothesis?`, choices:["Readers who recognized the place names completed both versions more quickly than readers who did not.","Readers rated the version preserving unusual sentence structures as more culturally unfamiliar than the version using conventional sentence structures.","Readers gave similar ratings of the main character's likability across the versions.","Readers reported that the conventional version contained more sentences than they had expected."], answer:"B", explanation:`<b>Correct: B</b><br><br>The hypothesis predicts that unusual sentence structure causes greater perceived cultural unfamiliarity. Choice B reports exactly this effect while place names are controlled. The other results are irrelevant to cultural unfamiliarity.` },
+            { id:"RW1-15", module:"RW1", domain:"Information and Ideas - Inferences", passage:`Wind can transport fine mineral grains farther than coarse grains. A deposit containing only fine grains might therefore have traveled a long distance from a source that initially released grains of many sizes. However, some nearby sources release almost exclusively fine grains. Consequently, ______.`, stem:`Which choice most logically completes the text?`, choices:["any deposit containing coarse grains must have originated at the nearest available source.","fine grains are more reliable indicators of source location than coarse grains are.","transport distance has no effect on the sizes of grains found in a deposit.","a deposit's fine grain size alone cannot distinguish a distant mixed-grain source from a nearby fine-grain source."], answer:"D", explanation:`<b>Correct: D</b><br><br>Because both distant mixed-grain sources and nearby fine-grain sources can produce fine-grain deposits, fine grain size alone cannot determine which source occurred. The other choices make absolute claims not supported by the text.` },
+            { id:"RW1-16", module:"RW1", domain:"Standard English Conventions", passage:`Architects designed a housing complex in a densely built coastal neighborhood to improve natural ventilation. The arrangement of narrow courtyards between the apartment buildings ______ air to circulate without requiring large openings in the street-facing walls.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["have encouraged","encourage","encourages","were encouraging"], answer:"C", explanation:`<b>Correct: C. encourages</b><br><br>The subject is the singular noun "arrangement." The plural nouns "courtyards" and "buildings" are inside prepositional phrases and do not affect agreement.` },
+            { id:"RW1-17", module:"RW1", domain:"Standard English Conventions", passage:`A new fabric was developed for outdoor equipment exposed to both perspiration and rain. Its inner fibers absorb moisture ______ however, the outer coating prevents liquid water from entering.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["readily,","readily;","readily","readily: and"], answer:"B", explanation:`<b>Correct: B. readily;</b><br><br>Two independent clauses are joined by the conjunctive adverb "however." A semicolon before "however" is correct. A comma would create a comma splice.` },
+            { id:"RW1-18", module:"RW1", domain:"Standard English Conventions", passage:`The team installed the first sensor in 2012. By the time a second sensor was added in 2018, the first ______ more than two million measurements.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["has collected","collects","had collected","will collect"], answer:"C", explanation:`<b>Correct: C. had collected</b><br><br>The collection occurred before another past event (the addition of the second sensor in 2018). The past perfect is required.` },
+            { id:"RW1-19", module:"RW1", domain:"Standard English Conventions", passage:`A study examined why otherwise similar forest plots experienced different daily temperature fluctuations. After comparing measurements from all twelve sites, ______`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["the smaller variation in soil temperature surprised the researchers.","an explanation involving tree cover seemed plausible to the researchers.","the differences in tree cover were identified as a possible explanation.","the researchers attributed much of the temperature variation to differences in tree cover."], answer:"D", explanation:`<b>Correct: D</b><br><br>The introductory phrase "After comparing measurements..." must logically describe the subject that follows. Only the researchers can compare measurements.` },
+            { id:"RW1-20", module:"RW1", domain:"Standard English Conventions", passage:`Two curators independently examined a single painting before a planned exhibition. The ______ reports disagreed about the ______ age but reached similar conclusions about its materials.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["curators' / painting's","curator's / paintings'","curators / painting's","curators' / paintings"], answer:"A", explanation:`<b>Correct: A. curators' / painting's</b><br><br>Two curators require the plural possessive "curators'." A single painting requires the singular possessive "painting's."` },
+            { id:"RW1-21", module:"RW1", domain:"Standard English Conventions", passage:`Neither the supporting actors nor the lead actor ______ pleased with the final cut of the film.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["was","were","have been","are being"], answer:"A", explanation:`<b>Correct: A. was</b><br><br>With "neither...nor," the verb agrees with the nearer subject. Here the nearer subject is the singular "lead actor," so "was" is correct.` },
+            { id:"RW1-22", module:"RW1", domain:"Craft and Structure - Words in Context", passage:`Although the review was mostly negative, the critic found one chapter so beautifully written that she quoted it at length, suggesting that the author's prose occasionally achieved genuine ______.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["eloquence","ambiguity","brevity","irrelevance"], answer:"A", explanation:`<b>Correct: A. eloquence</b><br><br>"Eloquence" means fluent and expressive language. The critic quotes beautiful prose, so the author achieved eloquence. "Ambiguity," "brevity," and "irrelevance" do not fit the positive evaluation.` },
+            { id:"RW1-23", module:"RW1", domain:"Information and Ideas - Quantitative", passage:`A store sells two sizes of the same detergent. The table below shows the price and volume of each size.<br><br><table class="text-sm border-collapse mt-2"><tr class="border-b"><th class="text-left pr-4">Size</th><th class="text-left pr-4">Price</th><th class="text-left">Volume</th></tr><tr class="border-b"><td class="pr-4">Small</td><td class="pr-4">120 baht</td><td>1.5 L</td></tr><tr><td class="pr-4">Large</td><td class="pr-4">280 baht</td><td>4 L</td></tr></table>`, stem:`A customer wants to buy at least 12 liters at the lowest possible cost. How many large bottles should the customer buy?`, choices:["0","2","3","4"], answer:"C", explanation:`<b>Correct: C. 3</b><br><br>Cost per liter: Small = 120/1.5 = 80 baht/L; Large = 280/4 = 70 baht/L. To minimize cost, buy as many large bottles as possible. Three large bottles give exactly 12 L at 840 baht, which is cheaper than any combination using more small bottles.` },
+            { id:"RW1-24", module:"RW1", domain:"Craft and Structure - Text Structure", passage:`The city's old market was scheduled for demolition. Preservationists argued that its iron framework could be restored at a fraction of the cost of new construction. City officials replied that the building's foundation was unstable and that any restoration would require far more extensive work than the preservationists estimated. The officials therefore insisted that the only financially responsible option was to rebuild.`, stem:`Which choice best describes the function of the final sentence in the text as a whole?`, choices:["It presents a compromise between two opposing views.","It states the conclusion drawn by city officials from their response to the preservationists.","It introduces a third opinion that neither group had considered.","It questions the accuracy of the cost estimates provided by both sides."], answer:"B", explanation:`<b>Correct: B</b><br><br>The final sentence states the officials' conclusion based on their argument that restoration would be more expensive and the foundation unstable. It is not a compromise or a third opinion.` },
+            { id:"RW1-25", module:"RW1", domain:"Expression of Ideas - Transitions", passage:`The new traffic pattern reduced congestion during morning rush hour. ______, it increased travel times for drivers leaving the city in the evening.`, stem:`Which choice completes the text with the most logical transition?`, choices:["Consequently","However","Similarly","Therefore"], answer:"B", explanation:`<b>Correct: B. However</b><br><br>The second sentence contrasts a benefit (reduced morning congestion) with a drawback (increased evening travel times). "However" signals contrast.` },
+            { id:"RW1-26", module:"RW1", domain:"Expression of Ideas - Synthesis", passage:`Notes: A team tested three materials for reusable food containers. Material A: cost 15 baht/unit, durability 50 washes. Material B: cost 25 baht/unit, durability 100 washes. Material C: cost 40 baht/unit, durability 200 washes. The team wants the material with the lowest cost per wash.`, stem:`Which choice most effectively uses relevant information from the notes to identify the best material?`, choices:["Material A has the lowest purchase price.","Material C is the most durable.","Material B costs 10 baht more per unit than Material A.","Material C has the lowest cost per wash at 0.20 baht per wash."], answer:"D", explanation:`<b>Correct: D</b><br><br>Cost per wash: A = 15/50 = 0.30 baht/wash; B = 25/100 = 0.25 baht/wash; C = 40/200 = 0.20 baht/wash. The goal is lowest cost per wash, so C is best. The other choices focus on purchase price or durability alone.` },
+            { id:"RW1-27", module:"RW1", domain:"Information and Ideas - Inferences", passage:`A study found that students who reviewed their notes within 24 hours of a lecture remembered more material two weeks later than students who reviewed the same notes after one week. The researchers concluded that the timing of review affects long-term retention.`, stem:`Which inference about the study is best supported by the text?`, choices:["Students who did not review at all remembered the most material.","Delaying review by one week always eliminates any benefit.","The benefits of early review were still measurable two weeks later.","The researchers proved that reviewing notes more than once is ineffective."], answer:"C", explanation:`<b>Correct: C</b><br><br>The study compares review within 24 hours vs. after one week and measures memory two weeks later. Early reviewers remembered more, so the benefit was still measurable after two weeks. The other choices make unsupported absolute claims.` }
+        ];
+
+        const rw2Questions = [
+            { id:"RW2-01", module:"RW2", domain:"Craft and Structure - Words in Context", passage:`The archive's original classification system placed every document into one of six categories. As researchers encountered items that crossed those boundaries, they revised the categories rather than forcing the documents to fit. Their approach treated the classification system not as ______ but as responsive to the materials it was intended to describe.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["comprehensive","provisional","intelligible","immutable"], answer:"D", explanation:`<b>Correct: D. immutable</b><br><br>"Immutable" means unchangeable. The researchers revised the categories, showing they did not treat the system as fixed. "Provisional" would mean temporary, which contradicts the contrast with "responsive."` },
+            { id:"RW2-02", module:"RW2", domain:"Craft and Structure - Words in Context", passage:`Critics noted that the model could be adjusted after the fact to fit almost any observed outcome. Its apparent success therefore reflected its ability to ______ new observations, not necessarily its ability to predict them.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["corroborate","accommodate","anticipate","preclude"], answer:"B", explanation:`<b>Correct: B. accommodate</b><br><br>"Accommodate" means to adapt to fit new information. The model fits past observations but does not necessarily predict future ones. "Anticipate" would mean predict, which is the opposite of the intended contrast.` },
+            { id:"RW2-03", module:"RW2", domain:"Craft and Structure - Words in Context", passage:`Rather than displaying early and late works in separate rooms, the curator placed them side by side, emphasizing recurring shapes and materials. The arrangement sought to ______ the sharp division that earlier exhibitions had drawn between the artist's supposedly distinct creative periods.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["delineate","accentuate","efface","codify"], answer:"C", explanation:`<b>Correct: C. efface</b><br><br>"Efface" means to erase or make less distinct. Placing early and late works together weakens the sharp division. "Accentuate" and "delineate" would mean make clearer, the opposite of the curator's goal.` },
+            { id:"RW2-04", module:"RW2", domain:"Craft and Structure - Text Structure", passage:`Differences in the grooves on carved stone vessels have often been attributed entirely to differences in the tools used to make them. Yet vessels made with the same tools within a single workshop show groove patterns that vary systematically with the hardness of the stone. A satisfactory account of those patterns must therefore consider both the tools and the material being worked.`, stem:`Which choice best describes the function of the second sentence in the text as a whole?`, choices:["It presents an observation that challenges an explanation treating tools as the sole relevant factor.","It provides evidence that different workshops used identical carving techniques.","It explains why stone hardness cannot be measured reliably from finished vessels.","It introduces an example that confirms the sufficiency of the traditional explanation."], answer:"A", explanation:`<b>Correct: A</b><br><br>The second sentence shows that groove patterns vary with stone hardness even when the same tools are used, challenging the idea that tools alone explain the differences.` },
+            { id:"RW2-05", module:"RW2", domain:"Craft and Structure - Text Structure", passage:`The museum's replicas of woven baskets initially disappointed visitors who expected flawless copies. The replicas intentionally preserved loose strands and partially completed sections, however, allowing visitors to see decisions that the finished originals concealed. Instead of imitating only the final appearance of the baskets, the replicas made stages of construction available for inspection.`, stem:`Which choice best states the main purpose of the text?`, choices:["To argue that replicas are more aesthetically successful than the objects they reproduce","To explain why visitors generally prefer incomplete objects to finished ones","To describe a failed attempt to reproduce a traditional manufacturing technique","To explain how apparently imperfect replicas can reveal aspects of a production process"], answer:"D", explanation:`<b>Correct: D</b><br><br>The replicas' apparent imperfections are intentional features that reveal construction stages. The text does not claim replicas are more beautiful or that visitors prefer incomplete objects in general.` },
+            { id:"RW2-06", module:"RW2", domain:"Craft and Structure - Cross-Text", passage:`<b>Text 1:</b> Genre labels help readers direct their attention. Someone approaching a work as a mystery may notice a casually mentioned object that would seem unimportant in a family chronicle. Such labels can therefore provide useful expectations without determining every aspect of interpretation.<br><br><b>Text 2:</b> In an experiment, readers received the same ambiguous story under different genre labels. Their descriptions emphasized different features of the story depending on the label. The labels did not merely describe a stable reading experience; they helped shape that experience.`, stem:`Based on the texts, both authors would most likely agree with which statement?`, choices:["Genre labels prevent readers from forming interpretations that differ from an author's intentions.","Genre labels can influence which features of a work readers consider important.","Ambiguous stories cannot be assigned genre labels without making them misleading.","Readers understand stories best when they are not given any information about genre."], answer:"B", explanation:`<b>Correct: B</b><br><br>Both texts state that genre labels influence what readers notice or emphasize. Neither claims that labels prevent interpretation or that stories are best without labels.` },
+            { id:"RW2-07", module:"RW2", domain:"Craft and Structure - Cross-Text", passage:`<b>Text 1:</b> Shortening an explanatory article should generally improve comprehension because readers have fewer words to process. Editors can therefore make difficult material more accessible primarily by reducing its length.<br><br><b>Text 2:</b> When participants were given equal reading time, they answered inference questions more accurately after reading a longer explanation than after reading a shortened version. The shorter version omitted sentences connecting the explanation's major ideas, even though it retained the same technical terms and central claims.`, stem:`How would the author of Text 2 most likely respond to the claim in Text 1?`, choices:["By agreeing that technical vocabulary is the only meaningful obstacle to comprehension","By suggesting that the longer version succeeded because participants were allowed more time to read it","By arguing that the effect of shortening depends partly on whether removed material helps readers connect ideas","By concluding that editors should increase the length of every explanatory article"], answer:"C", explanation:`<b>Correct: C</b><br><br>Text 2 shows that omitting connecting sentences harmed inference accuracy, so shortening can hurt when it removes connecting material. The participants had equal time, so B is incorrect.` },
+            { id:"RW2-08", module:"RW2", domain:"Information and Ideas - Central Ideas", passage:`A coastal reserve was established around areas where certain fish had historically gathered. As water temperatures changed, the fish began gathering elsewhere, but the reserve's boundaries remained fixed. Researchers proposed seasonal protection zones triggered by observations of fish movements. They also noted that such zones would require reliable monitoring and clear communication with people using the coast.`, stem:`Which choice best states the main idea of the text?`, choices:["Fixed reserve boundaries are always ineffective because fish movements are inherently unpredictable.","Changing fish distributions may justify more flexible protection zones, although implementing them presents practical demands.","Seasonal protection zones eliminate the need to study historical fish distributions.","Reliable monitoring is possible only when reserve boundaries remain unchanged."], answer:"B", explanation:`<b>Correct: B</b><br><br>The text presents both a reason for flexible zones (fish distributions changed) and practical demands (monitoring and communication). The other choices make absolute claims not supported by the text.` },
+            { id:"RW2-09", module:"RW2", domain:"Information and Ideas - Evidence", passage:`A coating allowed an enzyme to remain active longer at high temperatures. Researchers hypothesized that the coating worked by preventing the enzyme from unfolding, a structural change usually associated with loss of activity.`, stem:`Which finding, if true, would most directly weaken this hypothesis?`, choices:["Structural measurements showed that coated and uncoated enzymes unfolded at the same rate, although the coated enzyme remained active longer.","At low temperatures, the coated and uncoated enzymes had similar activity levels.","Increasing the coating's thickness beyond a certain point provided no additional benefit.","The coated enzyme was more expensive to produce than the uncoated enzyme."], answer:"A", explanation:`<b>Correct: A</b><br><br>If coated and uncoated enzymes unfold at the same rate, preventing unfolding cannot explain the activity benefit. The other findings do not address the proposed mechanism.` },
+            { id:"RW2-10", module:"RW2", domain:"Information and Ideas - Inferences", passage:`Leila had labeled the contents of every drawer: fasteners, cutting tools, measuring tools. Her mother's worn awl lay alone on the table. "Piercing tool," she wrote on a fresh card, then crossed the words out. The description was accurate, but it omitted the evenings when the awl had passed between them over a half-finished bag. She placed the blank card beside it and closed the cabinet.`, stem:`Which inference about Leila is best supported by the text?`, choices:["She recognizes that an object's functional classification may fail to capture its personal significance.","She is unable to determine the original purpose of an unfamiliar tool.","She believes that accurately labeled objects are less useful than unlabeled ones.","She intends to abandon the entire organizational system because its categories overlap."], answer:"A", explanation:`<b>Correct: A</b><br><br>Leila knows the awl is a piercing tool, but this label misses its personal meaning. She crosses out the label and leaves it blank. The other choices are not supported.` },
+            { id:"RW2-11", module:"RW2", domain:"Information and Ideas - Quantitative", passage:`Researchers tested whether a hormone promotes seed germination through a pathway blocked by an inhibitor. The table shows germination percentages under warm and cold conditions.<br><br><table class="text-sm border-collapse mt-2"><tr class="border-b"><th class="text-left pr-4">Treatment</th><th class="text-left pr-4">Warm</th><th class="text-left">Cold</th></tr><tr class="border-b"><td class="pr-4">No hormone or inhibitor</td><td class="pr-4">74%</td><td>30%</td></tr><tr class="border-b"><td class="pr-4">Hormone only</td><td class="pr-4">76%</td><td>70%</td></tr><tr class="border-b"><td class="pr-4">Inhibitor only</td><td class="pr-4">20%</td><td>18%</td></tr><tr><td class="pr-4">Hormone and inhibitor</td><td class="pr-4">22%</td><td>19%</td></tr></table>`, stem:`Which choice most effectively uses data from the table to support the hypothesis that the hormone's germination-promoting effect depends on the pathway blocked by the inhibitor?`, choices:["Under warm conditions, 74% of untreated seeds germinated, compared with 30% under cold conditions.","Under both temperature conditions, some seeds germinated even when the inhibitor was present.","Under cold conditions, adding the hormone increased germination from 30% to 70% without the inhibitor but only from 18% to 19% with it.","With the hormone alone, germination was 6 percentage points higher under warm conditions than under cold conditions."], answer:"C", explanation:`<b>Correct: C</b><br><br>Under cold conditions, the hormone increased germination by 40 percentage points without the inhibitor but only by 1 point with it. This shows the hormone's effect depends on the pathway blocked by the inhibitor.` },
+            { id:"RW2-12", module:"RW2", domain:"Information and Ideas - Quantitative", passage:`A benchmark for image classification contains 90% typical images and 10% atypical images. The table shows accuracy of two classifiers.<br><br><table class="text-sm border-collapse mt-2"><tr class="border-b"><th class="text-left pr-4">Image group</th><th class="text-left pr-4">Original classifier</th><th class="text-left">Revised classifier</th></tr><tr class="border-b"><td class="pr-4">Typical</td><td class="pr-4">96%</td><td>94%</td></tr><tr><td class="pr-4">Atypical</td><td class="pr-4">60%</td><td>84%</td></tr></table>`, stem:`A researcher notes that improvement on a small subgroup can appear modest when summarized across the entire benchmark. Which choice most effectively uses the data to illustrate the researcher's point?`, choices:["The revised classifier improved accuracy for both image groups, but the improvement was larger for typical images.","Overall accuracy rose by only 0.6 percentage points, despite a 24-percentage-point gain on atypical images.","Overall accuracy rose by 24 percentage points because atypical-image accuracy increased from 60% to 84%.","The two classifiers had identical overall accuracy because one improved atypical-image performance while the other performed better on typical images."], answer:"B", explanation:`<b>Correct: B</b><br><br>Overall original accuracy = 0.9(96) + 0.1(60) = 92.4%. Revised overall = 0.9(94) + 0.1(84) = 93.0%. The gain is only 0.6 percentage points even though atypical images improved by 24 points.` },
+            { id:"RW2-13", module:"RW2", domain:"Information and Ideas - Inferences", passage:`A model predicts that, with other conditions held constant, larger islands support more species and more isolated islands support fewer species. Researchers found that a large, highly isolated island supported fewer species than a smaller island close to a mainland. This observation does not necessarily contradict the model because ______.`, stem:`Which choice most logically completes the text?`, choices:["the model predicts that island size and isolation always have effects of equal magnitude.","a larger island must be more isolated than any smaller island in the same region.","the model applies only to islands with identical numbers of species.","the effect of greater isolation could outweigh the effect of greater area."], answer:"D", explanation:`<b>Correct: D</b><br><br>Both island size and isolation changed, and their effects oppose each other. Greater isolation reduces species count, which could outweigh the increase expected from larger area.` },
+            { id:"RW2-14", module:"RW2", domain:"Information and Ideas - Inferences", passage:`In an observational study of forty offices, offices with more indoor plants tended to have higher employee productivity. In a later randomized trial, adding plants to previously plant-free offices produced no measurable productivity increase.`, stem:`Which conclusion is best supported by the text?`, choices:["The observed association between plants and productivity does not by itself show that adding plants increases productivity.","Employee control over workplace surroundings was conclusively established as the cause of higher productivity.","Indoor plants necessarily reduce productivity when employees cannot choose them.","Randomized trials cannot provide useful evidence about workplace productivity."], answer:"A", explanation:`<b>Correct: A</b><br><br>The randomized trial found no effect of adding plants, so the association may have been caused by other factors. The text does not establish employee control as the cause.` },
+            { id:"RW2-15", module:"RW2", domain:"Standard English Conventions", passage:`The archive receives contributions from several institutions. To reduce inconsistencies, the committee recommends that every new entry ______ by a second researcher before publication.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["is reviewed","was reviewed","be reviewed","has been reviewed"], answer:"C", explanation:`<b>Correct: C. be reviewed</b><br><br>After recommendation verbs, use the mandative subjunctive: the base form "be reviewed."` },
+            { id:"RW2-16", module:"RW2", domain:"Standard English Conventions", passage:`Researchers tested several materials under controlled laboratory conditions. The results revealed an unexpected ______ regardless of temperature, specimens with the roughest surfaces retained the most moisture.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["pattern,","pattern:","pattern and","pattern; although"], answer:"B", explanation:`<b>Correct: B. pattern:</b><br><br>A complete clause introduces an explanation, so a colon is correct. The clause after the colon explains the pattern.` },
+            { id:"RW2-17", module:"RW2", domain:"Standard English Conventions", passage:`Both research groups collected thousands of observations. What distinguishes the newer measurements from the earlier ones ______ not their quantity but their consistency across independent instruments.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["are","is","were","have been"], answer:"B", explanation:`<b>Correct: B. is</b><br><br>The subject is the singular nominal clause "What distinguishes...," so the verb must be singular.` },
+            { id:"RW2-18", module:"RW2", domain:"Standard English Conventions", passage:`Regional planners initially relied on an incomplete set of household surveys. The revised estimate—based on surveys completed in June ______ is nearly 15% higher than the preliminary figure.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["and July—","and July,","and July;","and July"], answer:"A", explanation:`<b>Correct: A. and July—</b><br><br>The parenthetical phrase must be set off by two em dashes. The first dash appears before "based," so the second dash must close it.` },
+            { id:"RW2-19", module:"RW2", domain:"Standard English Conventions", passage:`The claim that a sufficiently detailed map can be entirely neutral ______ the choices involved in selecting, organizing, and labeling geographic information.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:[", overlooks","overlooks","; overlooks",": overlooks"], answer:"B", explanation:`<b>Correct: B. overlooks</b><br><br>No punctuation should separate the long subject from its verb. The subject is "The claim that...neutral."` },
+            { id:"RW2-20", module:"RW2", domain:"Standard English Conventions", passage:`Engineers compared two types of exterior panels for use on buildings. Under identical lighting conditions, the reflectivity of the coated panels was greater than ______ uncoated panels.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["the","those of the","these","that of the"], answer:"D", explanation:`<b>Correct: D. that of the</b><br><br>The comparison is between reflectivities. "That" replaces the singular noun "reflectivity."` },
+            { id:"RW2-21", module:"RW2", domain:"Standard English Conventions", passage:`After months of rehearsals, the director was finally satisfied with the performance of the orchestra, ______ had struggled to maintain a consistent tempo during its early concerts.`, stem:`Which choice completes the text so that it conforms to the conventions of Standard English?`, choices:["which","who","whom","they"], answer:"A", explanation:`<b>Correct: A. which</b><br><br>The relative pronoun refers to "orchestra," a nonhuman noun, so "which" is correct. "Who/whom" refer to people, and "they" would create a run-on sentence.` },
+            { id:"RW2-22", module:"RW2", domain:"Craft and Structure - Words in Context", passage:`The diplomat's statement was deliberately ______, allowing both governments to interpret it as support for their opposing positions.`, stem:`Which choice completes the text with the most logical and precise word or phrase?`, choices:["ambiguous","candid","fervent","dismissive"], answer:"A", explanation:`<b>Correct: A. ambiguous</b><br><br>"Ambiguous" means open to more than one interpretation. The statement allowed both sides to see support for their positions, so it was ambiguous. "Candid" means frank, the opposite.` },
+            { id:"RW2-23", module:"RW2", domain:"Craft and Structure - Text Structure", passage:`Archaeologists once assumed that the settlement had been abandoned gradually. Recently discovered fire damage throughout the site, however, suggests that its residents left suddenly after a catastrophic event. This new evidence has forced researchers to revise their earlier timeline.`, stem:`Which choice best states the main purpose of the text?`, choices:["To argue that the settlement was never actually inhabited","To explain how new evidence led archaeologists to change an earlier conclusion","To compare the lifestyles of different ancient settlements","To criticize archaeologists for relying too heavily on written records"], answer:"B", explanation:`<b>Correct: B</b><br><br>The text describes how new evidence (fire damage) contradicted the earlier assumption of gradual abandonment and led archaeologists to revise their conclusion.` },
+            { id:"RW2-24", module:"RW2", domain:"Information and Ideas - Quantitative", passage:`The table shows the number of participants in four after-school clubs. Each participant belongs to exactly one club.<br><br><table class="text-sm border-collapse mt-2"><tr class="border-b"><th class="text-left pr-4">Club</th><th class="text-left">Participants</th></tr><tr class="border-b"><td class="pr-4">Art</td><td>24</td></tr><tr class="border-b"><td class="pr-4">Music</td><td>18</td></tr><tr class="border-b"><td class="pr-4">Sports</td><td>32</td></tr><tr><td class="pr-4">Science</td><td>26</td></tr></table>`, stem:`If one participant is selected at random, what is the probability that the participant is in either the Art club or the Music club?`, choices:["7/25","21/50","2/5","11/25"], answer:"B", explanation:`<b>Correct: B. 21/50</b><br><br>Total participants = 24 + 18 + 32 + 26 = 100. Art + Music = 42. Probability = 42/100 = 21/50.` },
+            { id:"RW2-25", module:"RW2", domain:"Expression of Ideas - Transitions", passage:`The new policy reduced paperwork for teachers. ______, it also eliminated some useful feedback loops between instructors and administrators.`, stem:`Which choice completes the text with the most logical transition?`, choices:["However","Therefore","Indeed","Moreover"], answer:"A", explanation:`<b>Correct: A. However</b><br><br>The second sentence introduces a drawback that contrasts with the benefit mentioned in the first sentence. "However" signals contrast.` },
+            { id:"RW2-26", module:"RW2", domain:"Expression of Ideas - Synthesis", passage:`Notes: A study measured the effect of sleep on memory. Group A slept 8 hours and recalled an average of 78% of words. Group B slept 4 hours and recalled an average of 52% of words. Both groups studied the same word list for the same amount of time. The study did not test whether naps produced similar benefits.`, stem:`Which choice most effectively states a conclusion supported by the notes without overstating them?`, choices:["Sleeping 8 hours guarantees perfect recall of any word list.","Participants who slept longer recalled more words, but the study did not examine the effects of naps.","Studying for a longer time improved recall for Group A.","Sleep has no effect on memory for visual information."], answer:"B", explanation:`<b>Correct: B</b><br><br>The data show that Group A recalled more words than Group B. The notes also state that the study did not test naps, so choice B does not overstate the findings.` },
+            { id:"RW2-27", module:"RW2", domain:"Craft and Structure - Cross-Text", passage:`<b>Text 1:</b> Citywide recycling programs reduce landfill waste and lower long-term disposal costs for municipalities.<br><br><b>Text 2:</b> A recent audit found that a city's recycling program cost more to operate than it saved in landfill fees, in part because many residents placed non-recyclable items in their bins.`, stem:`Based on the texts, how would the author of Text 2 most likely respond to Text 1?`, choices:["By arguing that recycling programs always increase landfill waste","By agreeing that recycling reduces costs in every city regardless of resident behavior","By acknowledging the potential benefits of recycling while noting that actual results depend on program implementation","By claiming that landfill fees are no longer relevant to municipal budgets"], answer:"C", explanation:`<b>Correct: C</b><br><br>Text 2 points out a specific implementation problem (contamination) that reduced the program's savings. The author would likely accept that recycling can have benefits but note that results depend on how the program is implemented.` }
+        ];
+
+        const m1Questions = [
+            { id:"M1-01", module:"M1", domain:"Algebra - Linear Equations", passage:`What value of x satisfies the equation below?`, stem:`5(2x - 3) - 2(x + 4) = 3x + 12`, choices:["5","6","7","8"], answer:"C", explanation:`<b>Correct: C. 7</b><br><br>Expand: 10x - 15 - 2x - 8 = 3x + 12<br>8x - 23 = 3x + 12<br>5x = 35<br>x = 7.` },
+            { id:"M1-02", module:"M1", domain:"Algebra - Linear Functions", passage:`The linear function f satisfies f(3) = 17 and f(8) = 37.`, stem:`What is f(0)?`, choices:["4","5","8","12"], answer:"B", explanation:`<b>Correct: B. 5</b><br><br>Slope = (37 - 17)/(8 - 3) = 4. Using point (3,17): 17 = 4(3) + b, so b = 5. Therefore f(0) = 5.`, desmos:true, desmosExpr:["(3,17)","(8,37)","y=4x+5"], desmosGuide:`1) Plot the points (3,17) and (8,37) in Desmos.<br>2) Type y=4x+5.<br>3) Click the y-intercept (0,5). The answer is 5.` },
+            { id:"M1-03", module:"M1", domain:"Algebra - Systems of Equations", passage:`At a museum, 3 adult tickets and 2 student tickets cost $94, while 2 adult tickets and 5 student tickets cost $114.`, stem:`How much more does an adult ticket cost than a student ticket?`, choices:["$6","$14","$22","$8"], answer:"D", explanation:`<b>Correct: D. $8</b><br><br>Let a = adult price, s = student price. 3a + 2s = 94 and 2a + 5s = 114. Multiply the first by 5 and second by 2: 15a + 10s = 470; 4a + 10s = 228. Subtract: 11a = 242, so a = 22. Substitute: 3(22) + 2s = 94 → s = 14. Difference = 22 - 14 = $8.`, desmos:true, desmosExpr:["3a+2s=94","2a+5s=114"], desmosGuide:`1) Type 3a+2s=94.<br>2) Type 2a+5s=114.<br>3) Click the intersection point to see (22,14). The difference is 22-14=8.` },
+            { id:"M1-04", module:"M1", domain:"Problem Solving - Percentages", passage:`The price of an item was increased by 20% and then decreased by 25% of the increased price. The final price was $270.`, stem:`What was the original price?`, choices:["$300","$288","$324","$360"], answer:"A", explanation:`<b>Correct: A. $300</b><br><br>Overall multiplier = 1.20 × 0.75 = 0.90. Original price = 270/0.90 = 300.` },
+            { id:"M1-05", module:"M1", domain:"Advanced Math - Quadratic Functions", passage:`The function f is defined by f(x) = x² - 10x + 31.`, stem:`What is the minimum value of f(x)?`, choices:["5","6","10","31"], answer:"B", explanation:`<b>Correct: B. 6</b><br><br>Complete the square: f(x) = (x - 5)² + 6. The minimum value is 6, occurring at x = 5.`, desmos:true, desmosExpr:["y=x^2-10x+31"], desmosGuide:`1) Type y=x^2-10x+31.<br>2) Click the vertex. Desmos shows (5,6).<br>3) The minimum value is 6.` },
+            { id:"M1-06", module:"M1", domain:"Geometry - Circles", passage:`A chord of a circle has length 24 cm. The perpendicular distance from the center of the circle to the chord is 5 cm.`, stem:`What is the area of the circle?`, choices:["144π cm²","156π cm²","169π cm²","625π cm²"], answer:"C", explanation:`<b>Correct: C. 169π cm²</b><br><br>The distance from the center bisects the chord, forming a right triangle with legs 12 and 5. Radius² = 12² + 5² = 169. Area = 169π.` },
+            { id:"M1-07", module:"M1", domain:"Advanced Math - Exponential Functions", passage:`The population of a microorganism is modeled by P(t) = 1600(1.25)^(t/4), where t is the number of hours after observations began.`, stem:`By what percentage does the population increase during an 8-hour period?`, choices:["25%","50%","56.25%","62.5%"], answer:"C", explanation:`<b>Correct: C. 56.25%</b><br><br>Multiplier over 8 hours = (1.25)^(8/4) = 1.25² = 1.5625. The increase is 56.25%.`, desmos:true, desmosExpr:["P(t)=1600(1.25)^(t/4)"], desmosGuide:`1) Type P(t)=1600(1.25)^(t/4).<br>2) Evaluate P(0)=1600 and P(8)=2500.<br>3) Percentage increase = (2500-1600)/1600 × 100 = 56.25%.` },
+            { id:"M1-08", module:"M1", domain:"Algebra - Linear Inequalities", passage:`A transportation service charges a monthly fee of $45 plus $0.18 per mile traveled. A customer wants the total monthly charge to be no more than $100.`, stem:`What is the greatest whole number of miles the customer can travel?`, choices:["305","306","550","555"], answer:"A", explanation:`<b>Correct: A. 305</b><br><br>45 + 0.18m ≤ 100 → 0.18m ≤ 55 → m ≤ 305.55... The greatest whole number is 305.` },
+            { id:"M1-09", module:"M1", domain:"Problem Solving - Weighted Means", passage:`A set of 18 measurements has a mean of 14. A second set of 12 measurements has a mean of 19.`, stem:`What is the mean of all 30 measurements combined?`, choices:["15","16","16.5","17"], answer:"B", explanation:`<b>Correct: B. 16</b><br><br>Total = 18(14) + 12(19) = 252 + 228 = 480. Mean = 480/30 = 16.` },
+            { id:"M1-10", module:"M1", domain:"Advanced Math - Rational Expressions", passage:`For x ≠ 3 and x ≠ -2.`, stem:`Which expression is equivalent to (x² - 9)/(x² - x - 6)?`, choices:["(x-3)/(x-2)","(x+3)/(x-2)","(x-3)/(x+2)","(x+3)/(x+2)"], answer:"D", explanation:`<b>Correct: D. (x+3)/(x+2)</b><br><br>Factor: (x-3)(x+3) / [(x-3)(x+2)] = (x+3)/(x+2).` },
+            { id:"M1-11", module:"M1", domain:"Algebra - Systems", passage:`For what value of k does the following system have infinitely many solutions?<br>2x + 3y = 7<br>kx + 9y = 21`, stem:`What is k?`, choices:["2","3","6","9"], answer:"C", explanation:`<b>Correct: C. 6</b><br><br>The second equation must be a multiple of the first. Multiplying the first by 3 gives 6x + 9y = 21. Thus k = 6.`, desmos:true, desmosExpr:["2x+3y=7","kx+9y=21"], desmosGuide:`1) Type 2x+3y=7.<br>2) Type kx+9y=21. Desmos creates a slider for k.<br>3) Slide k until the two lines coincide. The value is k=6.` },
+            { id:"M1-12", module:"M1", domain:"Geometry - Similar Solids", passage:`Two right circular cylinders are similar. The ratio of the smaller cylinder's radius to the larger cylinder's radius is 2:3. The smaller cylinder has a volume of 80π cubic units.`, stem:`What is the volume of the larger cylinder?`, choices:["120π","180π","240π","270π"], answer:"D", explanation:`<b>Correct: D. 270π</b><br><br>For similar solids, volume ratio = (linear ratio)³ = (3/2)³ = 27/8. Larger volume = 80π × 27/8 = 270π.` },
+            { id:"M1-13", module:"M1", domain:"Advanced Math - Nonlinear Systems", passage:`The graphs of y = x² - 4x + 7 and y = 2x - 1 intersect at two points.`, stem:`What is the product of the x-coordinates of those points?`, choices:["6","8","10","12"], answer:"B", explanation:`<b>Correct: B. 8</b><br><br>Set x² - 4x + 7 = 2x - 1 → x² - 6x + 8 = 0 → (x-2)(x-4)=0. The roots are 2 and 4; product = 8.`, desmos:true, desmosExpr:["y=x^2-4x+7","y=2x-1"], desmosGuide:`1) Type y=x^2-4x+7.<br>2) Type y=2x-1.<br>3) Click both intersection points. The x-coordinates are 2 and 4; their product is 8.` },
+            { id:"M1-14", module:"M1", domain:"Problem Solving - Sampling", passage:`A researcher randomly selects 80 employees from a company with 2,000 employees. Of the selected employees, 50 say they prefer a flexible starting time.`, stem:`Which conclusion is most appropriate?`, choices:["Approximately 62.5% of all workers in the country prefer a flexible starting time.","Exactly 1,250 employees at the company prefer a flexible starting time.","Because the sample was random, the sample percentage must equal the company-wide percentage.","About 62.5% is an estimate of the proportion of the company's employees who prefer a flexible starting time, subject to sampling uncertainty."], answer:"D", explanation:`<b>Correct: D</b><br><br>50/80 = 62.5%. A random sample supports estimating the company proportion with uncertainty. We cannot conclude exact numbers or generalize to all workers in the country.` },
+            { id:"M1-15", module:"M1", domain:"Algebra - Function Transformations", passage:`The functions f and g are defined by f(x) = -3x + 7 and g(x) = f(x - 2) + 5.`, stem:`What value of x satisfies g(x) = 0?`, choices:["-6","-2","4","6"], answer:"D", explanation:`<b>Correct: D. 6</b><br><br>g(x) = -3(x-2) + 7 + 5 = -3x + 6 + 12 = -3x + 18. Set -3x + 18 = 0 → x = 6.`, desmos:true, desmosExpr:["f(x)=-3x+7","g(x)=f(x-2)+5"], desmosGuide:`1) Type f(x)=-3x+7.<br>2) Type g(x)=f(x-2)+5.<br>3) Type y=0 and click the intersection with g(x). The answer is x=6.` },
+            { id:"M1-16", module:"M1", domain:"Advanced Math - Radical Equations", passage:`Which choice gives all real solutions to the equation below?`, stem:`√(2x + 9) = x`, choices:["1+√10 only","1-√10 only","Both 1+√10 and 1-√10","There are no real solutions."], answer:"A", explanation:`<b>Correct: A. 1+√10 only</b><br><br>Square both sides: 2x + 9 = x² → x² - 2x - 9 = 0 → x = 1 ± √10. Only the positive solution satisfies the original equation because √(2x+9) is nonnegative.`, desmos:true, desmosExpr:["y=sqrt(2x+9)","y=x"], desmosGuide:`1) Type y=sqrt(2x+9).<br>2) Type y=x.<br>3) Click the valid intersection point. The answer is x=1+√10 ≈ 4.16.` },
+            { id:"M1-17", module:"M1", domain:"Problem Solving - Conditional Probability", passage:`The table summarizes work arrangements and certification status of 120 employees.<br><br><table class="text-sm border-collapse mt-2"><tr class="border-b"><th class="text-left pr-4"></th><th class="text-left pr-4">Certified</th><th class="text-left">Not certified</th></tr><tr class="border-b"><td class="pr-4">Remote</td><td class="pr-4">42</td><td>18</td></tr><tr><td class="pr-4">On-site</td><td class="pr-4">28</td><td>32</td></tr></table>`, stem:`One of the certified employees is selected at random. What is the probability that the selected employee works remotely?`, choices:["7/12","1/2","3/5","7/10"], answer:"C", explanation:`<b>Correct: C. 3/5</b><br><br>Certified total = 42 + 28 = 70. Remote certified = 42. Probability = 42/70 = 3/5.` },
+            { id:"M1-18", module:"M1", domain:"Algebra - Absolute Value", passage:`How many integers satisfy |2x - 5| ≤ 9?`, stem:``, choices:["9","10","11","14"], answer:"B", explanation:`<b>Correct: B. 10</b><br><br>-9 ≤ 2x - 5 ≤ 9 → -4 ≤ 2x ≤ 14 → -2 ≤ x ≤ 7. Integers from -2 to 7 inclusive: 10 integers.`, desmos:true, desmosExpr:["y=abs(2x-5)","y=9"], desmosGuide:`1) Type y=abs(2x-5).<br>2) Type y=9.<br>3) Find the interval where the absolute value graph is at or below y=9. The interval is -2 ≤ x ≤ 7, giving 10 integers.` },
+            { id:"M1-19", module:"M1", domain:"Geometry - Trigonometry", passage:`A right triangle has a hypotenuse of length 26 and an area of 120. θ is the larger of the triangle's two acute angles.`, stem:`What is sin θ?`, choices:["12/13","5/12","5/13","13/12"], answer:"A", explanation:`<b>Correct: A. 12/13</b><br><br>Let legs be a and b. a² + b² = 26² = 676 and (1/2)ab = 120 → ab = 240. Solving gives legs 10 and 24. The larger angle is opposite the longer leg (24), so sin θ = 24/26 = 12/13.`, desmos:true, desmosExpr:["x^2+y^2=676","xy=240"], desmosGuide:`1) Type x^2+y^2=676 for the Pythagorean condition.<br>2) Type xy=240 for the area condition.<br>3) Click the intersection in the first quadrant to get (10,24). The larger angle is opposite 24, so sin=24/26=12/13.` },
+            { id:"M1-20", module:"M1", domain:"Advanced Math - Quadratics", passage:`The equation x² - (p+3)x + 3p = 0 has two positive solutions whose difference is 4.`, stem:`What is the value of p?`, choices:["1","4","6","7"], answer:"D", explanation:`<b>Correct: D. 7</b><br><br>Factor: x² - (p+3)x + 3p = (x-3)(x-p) = 0. Roots are 3 and p. Their difference is |p-3| = 4, and p is positive, so p = 7.`, desmos:true, desmosExpr:["y=x^2-(p+3)x+3p"], desmosGuide:`1) Type y=x^2-(p+3)x+3p. Desmos creates a slider for p.<br>2) Slide p until the graph crosses the positive x-axis at two points 4 units apart. This occurs at p=7, with roots 3 and 7.` },
+            { id:"M1-21", module:"M1", domain:"Algebra - Systems", passage:`For what value of k does the following system have no solution?<br>(k-1)x + 2y = 5<br>6x + 4y = 9`, stem:`What is k?`, choices:["4","3","2","-2"], answer:"A", explanation:`<b>Correct: A. 4</b><br><br>For no solution, the lines must be parallel but distinct. Multiply the first equation by 2: 2(k-1)x + 4y = 10. Compare with 6x + 4y = 9. For parallel lines, 2(k-1) = 6 → k-1 = 3 → k = 4. The constant terms differ (10 ≠ 9), so no solution.`, desmos:true, desmosExpr:["(k-1)x+2y=5","6x+4y=9"], desmosGuide:`1) Type (k-1)x+2y=5.<br>2) Type 6x+4y=9.<br>3) Slide k until the lines are parallel and never intersect. The value is k=4.` },
+            { id:"M1-22", module:"M1", domain:"Advanced Math - Quadratic Symmetry", passage:`The quadratic function f satisfies f(1) = 20, f(7) = 20, and f(4) = 2.`, stem:`What is f(0)?`, choices:["18","26","50","34"], answer:"D", explanation:`<b>Correct: D. 34</b><br><br>Since f(1)=f(7), the axis of symmetry is x = (1+7)/2 = 4. Write f(x) = a(x-4)² + 2. Using f(1)=20: 20 = a(1-4)² + 2 → 9a = 18 → a = 2. Then f(0) = 2(0-4)² + 2 = 32 + 2 = 34.`, desmos:true, desmosExpr:["(1,20)","(7,20)","(4,2)","y=a(x-4)^2+2"], desmosGuide:`1) Plot (1,20), (7,20), and (4,2).<br>2) Type y=a(x-4)^2+2 and adjust a until it passes through (1,20), giving a=2.<br>3) Read f(0)=34 from the graph.` }
+        ];
+
+        const m2Questions = [
+            { id:"M2-01", module:"M2", domain:"Algebra - Function Inputs", passage:`The function f satisfies f(2x + 1) = 6x - 5 for every real number x.`, stem:`What is f(4)?`, choices:["-1","4","7","19"], answer:"B", explanation:`<b>Correct: B. 4</b><br><br>Set 2x + 1 = 4 → x = 3/2. Then f(4) = 6(3/2) - 5 = 9 - 5 = 4.` },
+            { id:"M2-02", module:"M2", domain:"Problem Solving - Percentages", passage:`A price is increased by p percent and then decreased by p percent of the increased price, where 0 < p < 100. The final price is 91% of the original price.`, stem:`What is p?`, choices:["9","18","30","45"], answer:"C", explanation:`<b>Correct: C. 30</b><br><br>Final multiplier = (1 + p/100)(1 - p/100) = 1 - (p/100)² = 0.91. So (p/100)² = 0.09 → p/100 = 0.3 → p = 30.` },
+            { id:"M2-03", module:"M2", domain:"Advanced Math - Polynomial Factors", passage:`The polynomial P(x) = x³ - 4x² + kx + 6 has x - 2 as a factor.`, stem:`What is k?`, choices:["1","2","3","6"], answer:"A", explanation:`<b>Correct: A. 1</b><br><br>If x - 2 is a factor, then P(2) = 0. P(2) = 8 - 16 + 2k + 6 = 2k - 2 = 0 → k = 1.`, desmos:true, desmosExpr:["y=x^3-4x^2+kx+6"], desmosGuide:`1) Type y=x^3-4x^2+kx+6.<br>2) Slide the k slider until the graph passes through (2,0). The value is k=1.` },
+            { id:"M2-04", module:"M2", domain:"Problem Solving - Mixtures", passage:`A technician combines a 30% solution and a 70% solution of the same nonvolatile solute, with both percentages measured by mass. The mixture initially has a mass of 50 kg. After exactly 10 kg of water evaporates and no solute is lost, the remaining mixture is 55% solute by mass.`, stem:`How many kilograms of the 70% solution were used initially?`, choices:["17.5","12.5","22.5","27.5"], answer:"A", explanation:`<b>Correct: A. 17.5</b><br><br>After evaporation, mass = 40 kg and solute is 55% of 40 = 22 kg. Let y = kg of 70% solution. Then 0.3(50-y) + 0.7y = 22 → 15 + 0.4y = 22 → y = 17.5.` },
+            { id:"M2-05", module:"M2", domain:"Geometry - Circles", passage:`A circle in the xy-plane has equation x² + y² - 8x + 6y = 0. The line y = 1 intersects the circle at two points.`, stem:`What is the distance between those points?`, choices:["3","4","6","8"], answer:"C", explanation:`<b>Correct: C. 6</b><br><br>Complete the square: (x-4)² + (y+3)² = 25. Center (4,-3), radius 5. Substitute y=1: (x-4)² + 16 = 25 → (x-4)² = 9 → x = 1 or 7. Distance = 6.`, desmos:true, desmosExpr:["x^2+y^2-8x+6y=0","y=1"], desmosGuide:`1) Type x^2+y^2-8x+6y=0.<br>2) Type y=1.<br>3) Click both intersection points: (1,1) and (7,1). The distance between them is 6.` },
+            { id:"M2-06", module:"M2", domain:"Advanced Math - Exponential Functions", passage:`The exponential function f is defined by f(t) = ab^t, where a > 0 and b > 1. If f(2) = 18 and f(5) = 486.`, stem:`What is f(0)?`, choices:["1/2","1","3/2","2"], answer:"D", explanation:`<b>Correct: D. 2</b><br><br>f(5)/f(2) = b³ = 486/18 = 27 → b = 3. Then a(3)² = 18 → 9a = 18 → a = 2. f(0) = a = 2.`, desmos:true, desmosExpr:["(2,18)","(5,486)","f(t)=a*b^t"], desmosGuide:`1) Plot (2,18) and (5,486).<br>2) Type f(t)=a*b^t and adjust a and b to fit both points, giving b=3 and a=2.<br>3) f(0)=a=2.` },
+            { id:"M2-07", module:"M2", domain:"Algebra - Linear Systems", passage:`The numbers x and y satisfy:<br>7x - 4y = 13<br>3x + 2y = 11`, stem:`What is the value of 5x - y?`, choices:["6","12","18","24"], answer:"B", explanation:`<b>Correct: B. 12</b><br><br>Add the two equations: 10x - 2y = 24. Divide by 2: 5x - y = 12.`, desmos:true, desmosExpr:["7x-4y=13","3x+2y=11"], desmosGuide:`1) Type 7x-4y=13.<br>2) Type 3x+2y=11.<br>3) Click the intersection point, then substitute the values into 5x-y. The result is 12.` },
+            { id:"M2-08", module:"M2", domain:"Problem Solving - Statistics", passage:`Data set A consists of 4, 6, 8, 10, and 12. Data set B consists of those same five values and one additional value of 8.`, stem:`Which statement correctly compares the means and population standard deviations of the two data sets?`, choices:["The means are equal, and data set B has the smaller standard deviation.","The means are equal, and data set B has the larger standard deviation.","Data set B has the larger mean, and the standard deviations are equal.","Data set B has the smaller mean and the smaller standard deviation."], answer:"A", explanation:`<b>Correct: A</b><br><br>Both means equal 8. Adding a value equal to the mean does not change the mean and reduces the population standard deviation because it adds a zero deviation.` },
+            { id:"M2-09", module:"M2", domain:"Advanced Math - Tangency", passage:`There are exactly two values of m for which the line y = mx - 4 intersects the parabola y = x² - 8x + 21 at exactly one point.`, stem:`What is the sum of those two values of m?`, choices:["-20","-18","-16","2"], answer:"C", explanation:`<b>Correct: C. -16</b><br><br>Set x² - 8x + 21 = mx - 4 → x² - (8+m)x + 25 = 0. For one solution, discriminant = 0: (8+m)² - 100 = 0 → (8+m)² = 100 → 8+m = ±10 → m = 2 or -18. Sum = -16.`, desmos:true, desmosExpr:["y=x^2-8x+21","y=mx-4"], desmosGuide:`1) Type y=x^2-8x+21.<br>2) Type y=mx-4. Desmos creates a slider for m.<br>3) Slide m until the line is tangent to the parabola. The two tangent cases are m=2 and m=-18. Sum = -16.` },
+            { id:"M2-10", module:"M2", domain:"Problem Solving - Piecewise Rates", passage:`A tank initially contains 430 liters of water. For the first 4 hours, water leaves at rate r liters/hour. For the next 6 hours, water leaves at rate 1.5r liters/hour. No water enters. After 10 hours, 170 liters remain.`, stem:`How many liters were in the tank 7 hours after water began leaving?`, choices:["230","250","260","290"], answer:"C", explanation:`<b>Correct: C. 260</b><br><br>Total water lost = 430 - 170 = 260 L. Total loss = 4r + 6(1.5r) = 13r. So r = 20. After 7 hours: loss = 4r + 3(1.5r) = 80 + 90 = 170. Remaining = 430 - 170 = 260 L.`, desmos:true, desmosExpr:["y=430-rx\\{0<x<4\\}","y=430-4r-1.5r(x-4)\\{4<x<10\\}"], desmosGuide:`1) Type y=430-rx{0<x<4}.<br>2) Type y=430-4r-1.5r(x-4){4<x<10}.<br>3) Slide r until the value at x=10 equals 170, giving r=20. Then read the value at x=7, which is 260.` },
+            { id:"M2-11", module:"M2", domain:"Advanced Math - Root Relationships", passage:`The two roots of x² - 8x + c = 0 are r and s. If r² + s² = 40.`, stem:`What is 1/r + 1/s?`, choices:["1/3","1/2","3/2","2/3"], answer:"D", explanation:`<b>Correct: D. 2/3</b><br><br>By Vieta: r+s = 8 and rs = c. r² + s² = (r+s)² - 2rs = 64 - 2c = 40 → c = 12. Then 1/r + 1/s = (r+s)/(rs) = 8/12 = 2/3.`, desmos:true, desmosExpr:["y=x^2-8x+c"], desmosGuide:`1) Type y=x^2-8x+c.<br>2) Slide c until the roots satisfy r²+s²=40, giving c=12.<br>3) Compute 1/r+1/s=(r+s)/rs=8/12=2/3.` },
+            { id:"M2-12", module:"M2", domain:"Geometry - Similar Cones", passage:`A right circular cone has a volume of 324π cubic units. A plane parallel to its base separates a smaller cone containing the original cone's vertex from the rest of the solid. The smaller cone's height is one-third of the original cone's height.`, stem:`After the smaller cone is removed, what is the volume of the remaining solid?`, choices:["108π","216π","288π","312π"], answer:"D", explanation:`<b>Correct: D. 312π</b><br><br>The smaller cone is similar with linear ratio 1:3, so volume ratio = 1:27. Small cone volume = 324π/27 = 12π. Remaining = 324π - 12π = 312π.` },
+            { id:"M2-13", module:"M2", domain:"Algebra - Linear Optimization", passage:`Nonnegative numbers x and y satisfy 4x + 3y = 60, and x ≥ 6.`, stem:`What is the greatest possible value of 2x + 5y?`, choices:["60","66","100","72"], answer:"D", explanation:`<b>Correct: D. 72</b><br><br>From 4x + 3y = 60, express y = 20 - (4/3)x. Then 2x + 5y = 2x + 100 - (20/3)x = 100 - (14/3)x. This decreases as x increases, so maximize at the smallest allowed x, x = 6. Then y = 12, and 2x+5y = 12 + 60 = 72.`, desmos:true, desmosExpr:["4x+3y=60","x=6"], desmosGuide:`1) Type 4x+3y=60.<br>2) Type x=6.<br>3) Click the intersection (6,12) and compute 2(6)+5(12)=72.` },
+            { id:"M2-14", module:"M2", domain:"Geometry - Arcs and Sectors", passage:`An arc of a circle has length 15π cm and subtends a central angle of 5π/6 radians.`, stem:`What is the area of the sector bounded by this arc and the two radii to its endpoints?`, choices:["90π cm²","135π cm²","162π cm²","270π cm²"], answer:"B", explanation:`<b>Correct: B. 135π cm²</b><br><br>Arc length s = rθ, so r = s/θ = 15π / (5π/6) = 18. Sector area = (1/2)r²θ = (1/2)(18²)(5π/6) = 135π.` },
+            { id:"M2-15", module:"M2", domain:"Problem Solving - Weighted Proportions", passage:`A school contains only juniors and seniors. Of the juniors, 60% belong to a club; of the seniors, 40% belong to the club. Overall, 52% of the students belong to the club.`, stem:`What fraction of the club members are juniors?`, choices:["3/5","13/25","9/13","3/4"], answer:"C", explanation:`<b>Correct: C. 9/13</b><br><br>Let j = fraction of juniors. 0.6j + 0.4(1-j) = 0.52 → 0.2j = 0.12 → j = 0.6. Junior club members = 0.6 × 0.6 = 0.36. Total club members = 0.52. Fraction = 0.36/0.52 = 9/13.` },
+            { id:"M2-16", module:"M2", domain:"Advanced Math - Composite Functions", passage:`The function f is defined by f(x) = x² - 6x + 11.`, stem:`How many distinct real solutions does f(f(x)) = 12 have?`, choices:["2","0","1","4"], answer:"A", explanation:`<b>Correct: A. 2</b><br><br>First solve f(u)=12: u² - 6u + 11 = 12 → u² - 6u - 1 = 0 → u = 3 ± √10. Since f(x) ≥ 2 (minimum value at x=3), both values of u are potentially valid. For each u, f(x)=u gives two x-values, but u = 3 - √10 ≈ -0.16 is less than the minimum of f, so it yields no real solutions. Only u = 3 + √10 yields two real solutions. Total = 2.`, desmos:true, desmosExpr:["f(x)=x^2-6x+11","y=f(f(x))","y=12"], desmosGuide:`1) Type f(x)=x^2-6x+11.<br>2) Type y=f(f(x)).<br>3) Type y=12 and count the intersection points. There are 2.` },
+            { id:"M2-17", module:"M2", domain:"Algebra - Systems", passage:`For what value of k does the following system have no solution?<br>kx + 2y = 10<br>3x + y = 7`, stem:`What is k?`, choices:["4","5","6","7"], answer:"C", explanation:`<b>Correct: C. 6</b><br><br>For no solution, the lines must be parallel but distinct. Multiply the second equation by 2: 6x + 2y = 14. Compare with kx + 2y = 10. For parallel lines, k = 6. The constants differ (10 ≠ 14), so there is no solution.`, desmos:true, desmosExpr:["kx+2y=10","3x+y=7"], desmosGuide:`1) Type kx+2y=10.<br>2) Type 3x+y=7.<br>3) Slide k until the lines are parallel and never intersect. The value is k=6.` },
+            { id:"M2-18", module:"M2", domain:"Advanced Math - Radical Equations", passage:`For which value of a is the line y = x - a tangent to the graph of y = √(x + 5)?`, stem:`What is a?`, choices:["-6","-21/4","-26/5","-5"], answer:"B", explanation:`<b>Correct: B. -21/4</b><br><br>Set √(x+5) = x - a. For tangency, the system has exactly one solution. Substitute t = √(x+5) ≥ 0, so x = t² - 5. Then t = t² - 5 - a → t² - t - (5+a) = 0. For exactly one nonnegative root, the discriminant equals zero: 1 + 4(5+a) = 0 → 21 + 4a = 0 → a = -21/4.`, desmos:true, desmosExpr:["y=sqrt(x+5)","y=x-a"], desmosGuide:`1) Type y=sqrt(x+5).<br>2) Type y=x-a. Desmos creates a slider for a.<br>3) Slide a until the line is tangent to the curve. The value is a=-21/4.` },
+            { id:"M2-19", module:"M2", domain:"Geometry - Inscribed Triangles", passage:`A right triangle is inscribed in a circle. The triangle has perimeter 60 and area 150.`, stem:`What is the radius of the circle?`, choices:["12.5","15","20","25"], answer:"A", explanation:`<b>Correct: A. 12.5</b><br><br>Let legs be a and b and hypotenuse c. ab = 300 (since area = 150) and a + b + c = 60. Also a² + b² = c². Using (a+b)² = a² + b² + 2ab = c² + 600. Let a+b = 60-c. Then (60-c)² = c² + 600 → 3600 - 120c + c² = c² + 600 → 120c = 3000 → c = 25. The hypotenuse is the diameter, so radius = 25/2 = 12.5.`, desmos:true, desmosExpr:["x^2+y^2=625","x+y=35"], desmosGuide:`1) Type x^2+y^2=625 (radius 12.5, diameter 25).<br>2) Type x+y=35 (sum of legs, since 60-25=35).<br>3) Click the intersection in the first quadrant to get legs 10 and 25. Verify radius=12.5.` },
+            { id:"M2-20", module:"M2", domain:"Advanced Math - Quadratic Root Conditions", passage:`Which choice describes all values of k for which x² - 2kx + k + 6 = 0 has two distinct real solutions that are both greater than 2?`, stem:`What is k?`, choices:["2 < k < 3","3 < k < 10/3","k > 10/3","k < -2 or k > 3"], answer:"B", explanation:`<b>Correct: B. 3 < k < 10/3</b><br><br>Three conditions are needed: (1) discriminant > 0: 4k² - 4(k+6) > 0 → k² - k - 6 > 0 → (k-3)(k+2) > 0 → k > 3 or k < -2. (2) Axis of symmetry > 2: k > 2. (3) f(2) > 0: 4 - 4k + k + 6 > 0 → 10 - 3k > 0 → k < 10/3. Intersection: 3 < k < 10/3.`, desmos:true, desmosExpr:["y=x^2-2kx+k+6"], desmosGuide:`1) Type y=x^2-2kx+k+6. Desmos creates a slider for k.<br>2) Slide k until the parabola crosses the x-axis at two distinct points both greater than 2.<br>3) The valid range is 3<k<10/3.` },
+            { id:"M2-21", module:"M2", domain:"Advanced Math - Root Relationships", passage:`For a positive real number k, the equation x² - (k+4)x + 4k = 0 has roots r and s, where r < s. If s - r = rs/6.`, stem:`What is the sum of all possible values of k?`, choices:["48/5","12","72/5","84/5"], answer:"C", explanation:`<b>Correct: C. 72/5</b><br><br>Factor: x² - (k+4)x + 4k = (x-4)(x-k) = 0. Roots are 4 and k. Then s - r = |k - 4| and rs = 4k. If k > 4: k - 4 = 4k/6 = 2k/3 → 3k - 12 = 2k → k = 12. If 0 < k < 4: 4 - k = 2k/3 → 12 - 3k = 2k → k = 12/5. Sum = 12 + 12/5 = 72/5.`, desmos:true, desmosExpr:["y=x^2-(k+4)x+4k"], desmosGuide:`1) Type y=x^2-(k+4)x+4k.<br>2) Slide k until the roots 4 and k differ by one-sixth of their product.<br>3) The valid k values are 12 and 12/5. Sum = 72/5.` },
+            { id:"M2-22", module:"M2", domain:"Algebra - Parameterized Systems", passage:`Which choice describes all values of k for which the system has a solution satisfying both x > 1 and y > 0?<br>kx + 2y = 10<br>3x + y = 7`, stem:`What is k?`, choices:["2 < k < 30/7","30/7 < k < 6","k < 30/7","2 < k < 6"], answer:"A", explanation:`<b>Correct: A. 2 < k < 30/7</b><br><br>From 3x + y = 7, y = 7 - 3x. Substitute into the first equation: kx + 2(7-3x) = 10 → kx + 14 - 6x = 10 → x(k-6) = -4 → x = 4/(6-k). For x > 1, we need 2 < k < 6. For y = 7 - 12/(6-k) > 0, we need k < 30/7. Intersection: 2 < k < 30/7.`, desmos:true, desmosExpr:["kx+2y=10","3x+y=7"], desmosGuide:`1) Type kx+2y=10.<br>2) Type 3x+y=7.<br>3) Slide k until the intersection has x>1 and y>0. The valid range is 2<k<30/7.` }
+        ];
+
+        const allQuestions = [...rw1Questions, ...rw2Questions, ...m1Questions, ...m2Questions];
+
+        function bluebookApp() {
+            return {
+                currentView: 'home',
+                currentModule: 'RW1',
+                currentIndex: 0,
+                answers: {},
+                markedForReview: [],
+                timeLeft: 1920,
+                timer: null,
+                desmosOpen: false,
+                calculatorOpen: false,
+                desmosLoaded: false,
+                skipModuleConfirm: false,
+                endExamConfirm: false,
+                calcDisplay: '',
+                calcExpression: '',
+                copied: false,
+                allQuestions: allQuestions,
+
+                modules: {
+                    'RW1': { name: 'Reading and Writing, Module 1', time: 1920 },
+                    'RW2': { name: 'Reading and Writing, Module 2', time: 1920 },
+                    'M1': { name: 'Math, Module 1', time: 2100 },
+                    'M2': { name: 'Math, Module 2', time: 2100 }
+                },
+                moduleOrder: ['RW1', 'RW2', 'M1', 'M2'],
+                desmosUrl: 'https://www.desmos.com/calculator?embedded=1',
+
+                calcButtons: ['C','⌫','÷','×','7','8','9','−','4','5','6','+','1','2','3','=','0','.','(',')'],
+
+                init() {
+                    window.addEventListener('keydown', (e) => this.handleKeydown(e));
+                },
+
+                currentQuestion() {
+                    return this.currentModuleQuestions()[this.currentIndex] || {};
+                },
+
+                currentModuleQuestions() {
+                    return this.allQuestions.filter(q => q.module === this.currentModule);
+                },
+
+                currentModuleName() {
+                    return this.modules[this.currentModule].name;
+                },
+
+                currentQuestionNumber() {
+                    return this.currentIndex + 1;
+                },
+
+                currentModuleTotal() {
+                    return this.currentModuleQuestions().length;
+                },
+
+                get isMarkedForReview() {
+                    return this.markedForReview.includes(this.currentQuestion().id);
+                },
+
+                isLastQuestion() {
+                    return this.currentIndex === this.currentModuleQuestions().length - 1;
+                },
+
+                getModuleScore(moduleId) {
+                    return this.allQuestions.filter(q => q.module === moduleId && this.answers[q.id] === q.answer).length;
+                },
+
+                get totalCorrect() {
+                    return this.allQuestions.filter(q => this.answers[q.id] === q.answer).length;
+                },
+
+                completedModuleName() {
+                    return this.modules[this.currentModule].name;
+                },
+
+                nextModuleName() {
+                    const idx = this.moduleOrder.indexOf(this.currentModule);
+                    if (idx < this.moduleOrder.length - 1) {
+                        return this.modules[this.moduleOrder[idx + 1]].name;
+                    }
+                    return 'Results';
+                },
+
+                startExam() {
+                    this.currentModule = 'RW1';
+                    this.currentIndex = 0;
+                    this.answers = {};
+                    this.markedForReview = [];
+                    this.startTimer();
+                    this.currentView = 'exam';
+                },
+
+                startTimer() {
+                    clearInterval(this.timer);
+                    this.timeLeft = this.modules[this.currentModule].time;
+                    this.timer = setInterval(() => {
+                        if (this.timeLeft > 0) {
+                            this.timeLeft--;
+                        } else {
+                            this.submitModule();
+                        }
+                    }, 1000);
+                },
+
+                pauseExam() {
+                    clearInterval(this.timer);
+                    this.currentView = 'paused';
+                },
+
+                resumeExam() {
+                    this.startTimer();
+                    this.currentView = 'exam';
+                },
+
+                formatTime(seconds) {
+                    const m = Math.floor(seconds / 60);
+                    const s = seconds % 60;
+                    return `${m}:${s < 10 ? '0' : ''}${s}`;
+                },
+
+                selectAnswer(letter) {
+                    this.answers[this.currentQuestion().id] = letter;
+                },
+
+                markForReview() {
+                    const id = this.currentQuestion().id;
+                    if (this.markedForReview.includes(id)) {
+                        this.markedForReview = this.markedForReview.filter(x => x !== id);
+                    } else {
+                        this.markedForReview.push(id);
+                    }
+                },
+
+                nextQuestion() {
+                    if (this.isLastQuestion()) {
+                        this.currentView = 'review';
+                    } else {
+                        this.currentIndex++;
+                    }
+                },
+
+                prevQuestion() {
+                    if (this.currentIndex > 0) this.currentIndex--;
+                },
+
+                jumpToQuestion(idx) {
+                    this.currentIndex = idx;
+                    this.currentView = 'exam';
+                },
+
+                submitModule() {
+                    clearInterval(this.timer);
+                    const idx = this.moduleOrder.indexOf(this.currentModule);
+                    if (idx < this.moduleOrder.length - 1) {
+                        this.currentModule = this.moduleOrder[idx + 1];
+                        this.currentIndex = 0;
+                        this.currentView = 'module-break';
+                    } else {
+                        this.currentView = 'results';
+                    }
+                },
+
+                startNextModule() {
+                    this.startTimer();
+                    this.currentView = 'exam';
+                },
+
+                skipModule() {
+                    this.skipModuleConfirm = false;
+                    this.submitModule();
+                },
+
+                endExam() {
+                    this.endExamConfirm = false;
+                    clearInterval(this.timer);
+                    this.currentView = 'results';
+                },
+
+                resetExam() {
+                    clearInterval(this.timer);
+                    this.currentView = 'home';
+                    this.currentModule = 'RW1';
+                    this.currentIndex = 0;
+                    this.answers = {};
+                    this.markedForReview = [];
+                    this.desmosOpen = false;
+                    this.calculatorOpen = false;
+                    this.desmosLoaded = false;
+                },
+
+                getQuestionNavClass(idx) {
+                    const q = this.currentModuleQuestions()[idx];
+                    const answered = this.answers[q.id];
+                    const marked = this.markedForReview.includes(q.id);
+                    if (idx === this.currentIndex) return 'question-nav-active';
+                    if (marked) return 'question-nav-marked';
+                    if (answered) return 'question-nav-answered';
+                    return 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50';
+                },
+
+                toggleDesmos() {
+                    this.desmosOpen = !this.desmosOpen;
+                    this.calculatorOpen = false;
+                    if (this.desmosOpen) this.desmosLoaded = true;
+                },
+
+                toggleCalculator() {
+                    this.calculatorOpen = !this.calculatorOpen;
+                    this.desmosOpen = false;
+                },
+
+                async copyDesmosExpressions() {
+                    const text = (this.currentQuestion().desmosExpr || []).join('\n');
+                    try {
+                        await navigator.clipboard.writeText(text);
+                        this.copied = true;
+                        setTimeout(() => this.copied = false, 1500);
+                    } catch (e) {
+                        this.copied = false;
+                        alert('Could not copy automatically. Please select and copy the expressions manually.');
+                    }
+                },
+
+                handleCalc(btn) {
+                    if (btn === 'C') {
+                        this.calcDisplay = '';
+                        this.calcExpression = '';
+                        return;
+                    }
+                    if (btn === '⌫') {
+                        this.calcDisplay = this.calcDisplay.slice(0, -1);
+                        this.calcExpression = this.calcExpression.slice(0, -1);
+                        return;
+                    }
+                    if (btn === '=') {
+                        try {
+                            const expr = this.calcExpression.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+                            const result = Function('"use strict"; return (' + expr + ')')();
+                            this.calcDisplay = String(Number(result.toFixed(8)));
+                            this.calcExpression = String(result);
+                        } catch {
+                            this.calcDisplay = 'Error';
+                            this.calcExpression = '';
+                        }
+                        return;
+                    }
+                    const map = { '×': '*', '÷': '/', '−': '-' };
+                    this.calcDisplay += btn;
+                    this.calcExpression += (map[btn] || btn);
+                },
+
+                handleKeydown(e) {
+                    if (this.currentView !== 'exam') return;
+                    if (e.key === 'ArrowRight') this.nextQuestion();
+                    if (e.key === 'ArrowLeft') this.prevQuestion();
+                    if (['a','b','c','d'].includes(e.key.toLowerCase())) {
+                        this.selectAnswer(e.key.toUpperCase());
+                    }
+                }
+            }
+        }
+    </script>
+</body>
+</html>
